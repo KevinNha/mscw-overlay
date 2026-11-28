@@ -37,13 +37,12 @@ jobs:
           pip install pillow pytesseract numpy
           # build PyInstaller's launcher from source: the prebuilt one is shared by malware and gets flagged
           PYINSTALLER_COMPILE_BOOTLOADER=1 pip install --no-binary pyinstaller pyinstaller
-          # one folder instead of one self-extracting exe (far fewer antivirus false positives)
-          pyinstaller --noconfirm --onedir --windowed --noupx --name MSCWTracker --add-data "build_tess/tesseract;tesseract" mscw_tracker.py
+          pyinstaller --noconfirm --onefile --windowed --noupx --name MSCWTracker --add-data "build_tess/tesseract;tesseract" mscw_tracker.py
 
       - uses: actions/upload-artifact@v4
         with:
           name: MSCWTracker-windows
-          path: dist/MSCWTracker/
+          path: dist/MSCWTracker.exe
 
   macos:
     runs-on: macos-latest   # Apple Silicon
