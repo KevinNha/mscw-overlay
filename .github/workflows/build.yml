@@ -35,7 +35,7 @@ jobs:
           set -e
           test -f mscw_tracker.py || { echo "mscw_tracker.py must be in the repo root"; ls -R; exit 1; }
           pip install pillow pytesseract numpy pyinstaller
-          pyinstaller --noconfirm --onefile --console --name MSCWTracker --add-data "build_tess/tesseract;tesseract" mscw_tracker.py
+          pyinstaller --noconfirm --onefile --windowed --name MSCWTracker --add-data "build_tess/tesseract;tesseract" mscw_tracker.py
 
       - uses: actions/upload-artifact@v4
         with:
