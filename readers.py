@@ -787,7 +787,8 @@ class InfoReader:
         bw, bh = x1 - x0, y1 - y0
         cands = []
         # expanded minimap: two text lines (street / map) under the title bar, right of the map icon
-        body = img.crop((max(0, int(x1 - bw * 5.2)), int(y1 + bh * 0.4), x1, int(y1 + bh * 4.6))).convert("RGB")
+        body = img.crop((max(0, int(x1 - bw * 5.2)), int(y1 + bh * 0.4), min(img.width, int(x1 + bw * 0.25)),
+                         int(y1 + bh * 4.6))).convert("RGB")
         self.map_variants = []
         if body.width > 10 and body.height > 10:
             for h, thr in ((96, 190), (72, 190), (96, 215)):

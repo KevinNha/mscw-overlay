@@ -126,16 +126,16 @@ INDEX_HTML = r"""<!DOCTYPE html>
   </section>
 
   <section class="card">
-    <h3>Map drops <span class="muted" style="text-transform:none;letter-spacing:0">· MeowDB</span></h3>
+    <h3>Monsters on this map <span class="muted" style="text-transform:none;letter-spacing:0">· MeowDB</span></h3>
     <div class="picker" id="picker" style="display:none">
       <input id="mapq" list="maplist" placeholder="Search MeowDB maps…">
       <datalist id="maplist"></datalist>
       <button class="btn-go" onclick="pickMap()">Use</button>
     </div>
-    <div id="drops" class="muted">Pick your map to see monsters and drops.</div>
+    <div id="drops" class="muted">Pick your map to see its monsters (with links to their Classic drops).</div>
   </section>
 
-  <footer>Reads screen pixels only — never the game itself. Drop rates are MeowDB's OSMLib reference and may differ in Classic World. Fan-made, not affiliated with Nexon.</footer>
+  <footer>Reads screen pixels only — never the game itself. Monster and drop info: MeowDB. Fan-made, not affiliated with Nexon.</footer>
 </main>
 
 <script>
@@ -248,8 +248,7 @@ async function loadDrops() {
   $("drops").innerHTML = r.monsters.map(m => `
     <div class="mon"><img src="${m.sprite}" alt="" onerror="this.style.visibility='hidden'">
       <div><h4><a class="link" style="font-size:15px;color:inherit" target="_blank" href="${m.url}">${esc(m.name || "Monster #" + m.id)}</a></h4>
-      <div class="drops">${(m.drops || []).map(d => `<span class="drop">${esc(d.item)} <b>${esc(d.rate)}</b></span>`).join("")
-        || '<span class="muted" style="font-size:12px">No reference rates — see MeowDB for community drops</span>'}</div></div></div>`).join("")
+      <a class="link" style="font-size:12px" target="_blank" href="${m.url}">Classic drops on MeowDB ↗</a></div></div>`).join("")
     + `<div class="hint"><a class="link" target="_blank" href="${r.url}">Full map page on MeowDB ↗</a></div>`;
 }
 

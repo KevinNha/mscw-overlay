@@ -61,6 +61,22 @@ def _norm(s):
     return re.sub(r"\s*\((town|hidden street)\)\s*", " ", s.lower()).strip()
 
 
+ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7, "VIII": 8, "IX": 9, "X": 10}
+
+
+def _suffix_num(s):
+    """Trailing map number: 'Thicket Around the Beach II' -> 2, '... 3' -> 3, none -> 0."""
+    t = re.sub(r"\s*\((town|hidden street)\)\s*$", "", s.strip(), flags=re.I)
+    m = re.search(r"\s([IVXl|1]{1,4}|\d{1,2})$", t)
+    if not m:
+        return 0
+    tok = m.group(1)
+    if tok.isdigit() and len(tok) <= 2 and not re.fullmatch(r"[1l|]+", tok):
+        return int(tok)
+    tok = tok.replace("l", "I").replace("|", "I").replace("1", "I")   # OCR often reads I as l / 1 / |
+    return ROMAN.get(tok, 0)
+
+
 def match_minimap(variants):
     """Match OCR'd minimap lines [street, map] against MeowDB's list.
     The street line reads reliably, so it narrows the list; the map line then only has to be close."""
@@ -77,6 +93,8 @@ def match_minimap(variants):
             ns = difflib.SequenceMatcher(None, _norm(m["name"]), name).ratio()
             ss = difflib.SequenceMatcher(None, (m.get("street") or "").lower(), street).ratio() if street else 0.5
             score = ns * 0.65 + ss * 0.35
+            # "Beach I" vs "Beach II" differ by one letter: compare the map number exactly
+            score += 0.15 if _suffix_num(m["name"]) == _suffix_num(lines[-1]) else -0.15
             if ss >= 0.75 and score > best_score:
                 best, best_score = m, score
     if best and best_score >= 0.6:
@@ -133,6 +151,7 @@ def worker(tracker):
     prev, fails, polls = None, 0, 0
     lv_votes, name_votes, job_votes = deque(maxlen=7), Counter(), Counter()
     known_level = None                       # last confirmed level; never goes back to "?"
+    last_mesos, meso_streak = None, 0
     map_key, map_votes = None, Counter()
 
     while True:
@@ -180,9 +199,15 @@ def worker(tracker):
                     vote(job_votes, job)
                 if polls % 3 == 0:
                     ms = info.read_mesos(img)
+                    meso_streak = meso_streak + 1 if (ms is not None and ms == last_mesos) else 1
+                    last_mesos = ms
                     if ms is not None:
-                        with TLOCK:
-                            tracker.feed_mesos(ms)
+                        prev_ms = tracker.meso_last
+                        big = prev_ms is not None and abs(ms - prev_ms) > max(5000, prev_ms * 0.5)
+                        # normal changes: seen twice; big jumps (selling, or a misread digit): seen 4 times
+                        if meso_streak >= (4 if big else 2):
+                            with TLOCK:
+                                tracker.feed_mesos(ms)
                 if polls % 12 == 1:
                     t = info.read_map(img)
                     if t:

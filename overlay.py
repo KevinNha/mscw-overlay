@@ -91,9 +91,8 @@ class Overlay:
 
         self.menu = tk.Menu(root, tearoff=0)
         self.menu.add_command(label="Start / Stop", command=self._toggle)
-        self.menu.add_command(label="Show / hide map drops", command=self._toggle_drops)
         self.menu.add_command(label="Reset session", command=lambda: self.action("reset"))
-        self.menu.add_command(label="Open dashboard (drops)", command=self.open_dashboard)
+        self.menu.add_command(label="Open dashboard", command=self.open_dashboard)
         self.menu.add_separator()
         self.menu.add_command(label="Quit", command=self._quit)
         self.cv.bind("<ButtonPress-1>", self._press)
@@ -109,7 +108,6 @@ class Overlay:
         try:
             with open(_pos_file()) as f:
                 p = json.load(f)
-            self.show_drops = bool(p.get("drops", False))
             return int(p["x"]), int(p["y"])
         except Exception:
             sw = self.root.winfo_screenwidth()
@@ -181,7 +179,6 @@ class Overlay:
         t = cv.create_text(31, 18, text=name, anchor="w", fill=C["title"], font=(FONT, 11, "bold"))
         if ch.get("job"):
             cv.create_text(cv.bbox(t)[2] + 8, 19, text=ch["job"], anchor="w", fill=C["sub"], font=(FONT, 9, "bold"))
-        self._button(W_UI - 131, 18, "\u25b4" if self.show_drops else "\u25be", self._toggle_drops, 12)
         self._button(W_UI - 104, 18, "❚❚" if running else "▶", self._toggle, 10)
         self._button(W_UI - 77, 18, "↻", lambda: self.action("reset"), 12)
         self._button(W_UI - 50, 18, "↗", self.open_dashboard, 12)

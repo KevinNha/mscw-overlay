@@ -91,14 +91,7 @@ def map_detail(map_id):
         seen.add(mid)
         mons.append({"id": mid, "name": label, "url": f"{BASE}/monsters/{mid}",
                      "sprite": f"{BASE}/monsters/sprites/mob_{mid}.png"})
-    for mon in mons[:12]:
-        try:
-            info = monster_drops(mon["id"])
-            mon["drops"] = info["drops"]
-            if not mon["name"]:
-                mon["name"] = info["name"]
-        except Exception:
-            mon["drops"] = []
+    # Classic drops load via JavaScript on MeowDB, so they're linked rather than copied here.
     return {"id": map_id, "name": name, "url": url, "monsters": mons[:12]}
 
 

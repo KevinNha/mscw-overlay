@@ -123,15 +123,32 @@ class Tracker:
 
     # ---- mesos (from the inventory window, when it's open)
     def feed_mesos(self, value):
+        """Inventory meso readings. Gains count; spending doesn't count against you.
+        A reading that dips and then comes back (an OCR flicker such as 1847 -> 1647 -> 1847)
+        must not count the recovery as income, so after any drop, gains only count above the
+        recent peak until the drop has lasted a minute (i.e. it was real spending)."""
         self._advance()
-        self.meso_now = value
-        if not self.running or self.meso_last is None:
-            self.meso_last = value
+        now = time.time()
+        if self.meso_last is None or not self.running:
+            self.meso_now = self.meso_last = self.meso_peak = value
+            self._meso_drop_t = None
             return
-        d = value - self.meso_last
-        if 0 < d < 5_000_000:       # gains count; spending (potions etc.) doesn't count against you
-            self.meso_gain += d
-        self.meso_last = value
+        if value == self.meso_last:
+            if self._meso_drop_t and now - self._meso_drop_t > 60:
+                self.meso_peak, self._meso_drop_t = value, None     # the drop was real spending
+            self.meso_now = value
+            return
+        if value < self.meso_last:                    # spent, or a misread dip
+            if self._meso_drop_t is None:
+                self._meso_drop_t = now
+        else:
+            floor = max(self.meso_last, self.meso_peak)
+            d = value - floor
+            if 0 < d < 5_000_000:
+                self.meso_gain += d
+            if value >= self.meso_peak:
+                self.meso_peak, self._meso_drop_t = value, None
+        self.meso_last = self.meso_now = value
         self._record()
 
     def _record(self):
