@@ -189,7 +189,7 @@ class Overlay:
                            font=(FONT, 9, "bold italic"))
 
         # map + status line
-        mname = mp.get("name") or mp.get("ocr") or "Map unknown"
+        mname = mp.get("name") or mp.get("seen") or "Unknown map (pick on dashboard ↗)"
         cv.create_text(14, 95, text="◉ " + mname[:40], anchor="w", fill=C["label"], font=(FONT, 9, "bold"))
         state_txt, state_col = ("TRACKING", C["ok"]) if running and kind == "ok" else \
                                ("STOPPED", C["warn"]) if not running else ("WAITING", C["warn"])

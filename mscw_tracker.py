@@ -24,7 +24,7 @@ from tracker import Tracker
 from web import INDEX_HTML
 
 PORT = 8765
-POLL_SECONDS = 1.5
+POLL_SECONDS = 0.6
 JOBS = ["Beginner", "Warrior", "Fighter", "Page", "Spearman", "Crusader", "White Knight", "Dragon Knight",
         "Magician", "Wizard", "Cleric", "Mage", "Priest", "Archer", "Hunter", "Crossbowman", "Ranger", "Sniper",
         "Rogue", "Assassin", "Bandit", "Hermit", "Chief Bandit"]
@@ -116,6 +116,7 @@ def worker(tracker):
     info = readers.InfoReader(ocr, exp)
     prev, fails, polls = None, 0, 0
     lv_votes, name_votes, job_votes = deque(maxlen=7), Counter(), Counter()
+    known_level = None                       # last confirmed level; never goes back to "?"
     map_key, map_votes = None, Counter()
 
     while True:
@@ -143,26 +144,30 @@ def worker(tracker):
             levels_before = tracker.levels
             with TLOCK:
                 tracker.feed(*r)
+                leveled = tracker.levels > levels_before
             try:
-                if tracker.levels != levels_before:
+                if leveled:
                     lv_votes.clear()
-                if len(lv_votes) < 5 or polls % 20 == 0:
+                    if known_level:
+                        known_level += 1             # show the new level right away; badge read confirms it
+                if len(lv_votes) < 5 or polls % 50 == 0:
                     lv = exp.read_level(img)
                     if lv:
                         lv_votes.append(lv)
-                if sum(name_votes.values()) < 8 or polls % 40 == 0:
+                if sum(name_votes.values()) < 4 or polls % 200 == 0:
                     name, job = info.read_name_job(img)
                     if job:
                         m = difflib.get_close_matches(job, JOBS, n=1, cutoff=0.6)
                         job = m[0] if m else None
-                    vote(name_votes, name)
+                    if name:
+                        vote(name_votes, name)
                     vote(job_votes, job)
-                if polls % 2 == 0:
+                if polls % 3 == 0:
                     ms = info.read_mesos(img)
                     if ms is not None:
                         with TLOCK:
                             tracker.feed_mesos(ms)
-                if polls % 6 == 1:
+                if polls % 12 == 1:
                     t = info.read_map(img)
                     if t:
                         if map_key is None or difflib.SequenceMatcher(None, map_key, t).ratio() < 0.6:
@@ -176,13 +181,22 @@ def worker(tracker):
                                 cur = {"ocr": map_key, "id": mid, "name": mname}
                             else:
                                 cur["ocr"] = map_key
+                            # only show the raw minimap text when it reads cleanly
+                            cur["seen"] = map_key if readers.looks_like_map_name(map_key) else None
                             set_state(map=cur)
             except Exception:
                 traceback.print_exc()
-            level = Counter(lv_votes).most_common(1)[0][0] if lv_votes else None
+            if len(lv_votes) >= 2:
+                lv, n = Counter(lv_votes).most_common(1)[0]
+                if n >= 2:
+                    known_level = lv
+            level = known_level
+            stats = _stats(tracker)
+            stats["exp"], stats["pct"] = r
             set_state(status="Tracking" if tracker.running else "Stopped", status_kind="ok",
-                      stats=_stats(tracker),
-                      char={"name": name_votes.most_common(1)[0][0] if name_votes else None,
+                      stats=stats,
+                      char={"name": name_votes.most_common(1)[0][0]
+                            if name_votes and name_votes.most_common(1)[0][1] >= 2 else None,
                             "job": job_votes.most_common(1)[0][0] if job_votes else None,
                             "level": level})
         elif not r:

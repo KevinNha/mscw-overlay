@@ -302,12 +302,16 @@ class ExpReader:
         return runs[0], runs[1], (min(rows), max(rows))
 
     def _ocr_field(self, b, x0, x1, valid):
-        """OCR one field a few ways and return the most common valid result."""
+        """OCR one field a few ways and return the most common valid result.
+        Reads whose character count matches the number of glyphs seen count double,
+        which stops a dropped leading digit (45% -> 5%) from winning."""
         g = b.crop((x0, 0, x1 + 1, b.height))
         bbox = g.point(lambda v: 255 - v).getbbox()
         if not bbox:
             return None
         g = g.crop(bbox)
+        ink = (np.asarray(g) < 128).any(axis=0)
+        glyphs = int(np.count_nonzero(ink[1:] & ~ink[:-1]) + (1 if ink.size and ink[0] else 0))
         sc = GLYPH_H / g.height                     # normalize glyph height
         g = g.resize((max(1, int(g.width * sc)), GLYPH_H), Image.LANCZOS).point(lambda v: 0 if v < 128 else 255)
         votes = {}
@@ -316,15 +320,24 @@ class ExpReader:
             pad = Image.new("L", (gk.width + GLYPH_H, GLYPH_H * 2), 255)
             pad.paste(gk, (GLYPH_H // 2, GLYPH_H // 2))
             for mode in self.ocr.modes:
-                v = valid(self.ocr.line(pad, mode).translate(FIX))
-                if v is not None:
-                    votes[v] = votes.get(v, 0) + 1
+                raw = self.ocr.line(pad, mode).translate(FIX)
+                v = valid(raw)
+                if v is None:
+                    continue
+                w = 2 if len(re.sub(r"\s", "", raw)) == glyphs else 1
+                votes[v] = votes.get(v, 0) + w
+                if votes[v] >= 4:                    # two full-length reads agree: stop early
+                    return v
         return max(votes, key=votes.get) if votes else None
 
     def read_at(self, win_img, anchor):
         W, H = win_img.size
         fx, fy, fw, fh = anchor
         crop = win_img.crop((int(fx * W), int(fy * H), int((fx + fw) * W), int((fy + fh) * H))).convert("RGB")
+        # same pixels as last time -> same numbers, no OCR needed
+        sig = crop.resize((48, 8)).convert("L").tobytes()
+        if getattr(self, "_sig", None) is not None and self._sig[0] == anchor and self._sig[1] == sig:
+            return self._sig[2]
         br = self._green_brackets(crop)
         if not br:
             return None
@@ -334,23 +347,56 @@ class ExpReader:
             return None
         ox, oy = int(fx * W), int(fy * H)
         self.band = (ox, oy + y0, th)                # left edge of region, text top, text height (px)
+        by0, by1 = y0, y1 + 1                         # exact bracket band (template reader)
         y0, y1 = max(0, y0 - 1), min(crop.height, y1 + 2)
-        # number: last text field just left of '['  (label "EXP." is a separate field before it)
-        left = crop.crop((max(0, l0 - th * 7), y0, l0, y1))
+        # number: every text field between the "EXP." label and '['.
+        # The label is the field with a dark outline; digits have none.
+        # (Taking only the last field dropped a leading "1": 123 -> 23, 71 -> 1.)
+        left = crop.crop((max(0, l0 - th * 8), y0, l0, y1))
         bl = binarize(left)
         fl = split_fields(bl, keep_all=True)
         if not fl:
             return None
-        num = self._ocr_field(bl, *fl[-1], valid=_parse_int)
-        # percent: between the brackets
-        mid = crop.crop((l1 + 1, y0, r0, y1))
-        bm = binarize(mid)
-        fm = split_fields(bm, keep_all=True)
-        if not fm:
+        sc = left.width / bl.width
+        dark = np.asarray(left.convert("RGB"), dtype=np.int16).max(axis=2) < 35
+        last_label = -1
+        for i, (f0, f1) in enumerate(fl):
+            seg = dark[:, int(f0 * sc): int(f1 * sc) + 1]
+            if seg.size and seg.mean() >= 0.03:
+                last_label = i
+        digits = fl[last_label + 1:]
+        if digits and digits[0][0] <= 2:              # cut off at the crop edge
+            digits = digits[1:]
+        if not digits:
             return None
-        pct = self._ocr_field(bm, fm[0][0], fm[-1][1], valid=_parse_pct)
+        num = pct = None
+        gm = glyphs()
+        if gm:
+            # template reader on the raw (unscaled) pixels
+            label_right = int(digits[0][0] * sc) - 1
+            band_l = crop.crop((max(0, l0 - th * 8), by0, l0, by1))
+            t_num, s1 = gm.read(band_l, x0=max(0, label_right))
+            t_pct, s2 = gm.read(crop.crop((l1 + 1, by0, r0, by1)))
+            if t_num and s1 > 0.6 and re.fullmatch(r"\d+", t_num):
+                num = int(t_num)
+            if t_pct and s2 > 0.6:
+                m = re.fullmatch(r"(\d{1,2})\.(\d{2})%", t_pct)
+                if m:
+                    pct = float(f"{m.group(1)}.{m.group(2)}")
+        if num is None:
+            num = self._ocr_field(bl, digits[0][0], digits[-1][1], valid=_parse_int)
+        if pct is None:
+            mid = crop.crop((l1 + 1, y0, r0, y1))
+            bm = binarize(mid)
+            fm = split_fields(bm, keep_all=True)
+            if not fm:
+                return None
+            pct = self._ocr_field(bm, fm[0][0], fm[-1][1], valid=_parse_pct)
         if num is None or pct is None:
             return None
+        if pct >= 100:
+            return None
+        self._sig = (anchor, sig, (num, pct))
         return num, pct
 
     def read_level(self, win_img):
@@ -361,6 +407,8 @@ class ExpReader:
         x_right, top, th = band
         x0 = max(0, int(x_right - win_img.width * 0.4))
         y0, y1 = max(0, int(top - th * 1.5)), min(win_img.height, int(top + th * 3.0))
+        if x_right - x0 < th * 2 or y1 - y0 < th:
+            return None
         region = win_img.crop((x0, y0, x_right, y1)).convert("RGB")
         px = region.load()
         W, H = region.size
@@ -470,6 +518,109 @@ class ExpReader:
 
 
 
+
+# ---------------------------------------------------------------- template digit reader
+class GlyphMatcher:
+    """Reads the status-bar digit font by matching each character against templates
+    taken from real screenshots (crisp and window-scaled). Faster and far more reliable
+    than general OCR for this pixel font (7/1/2 and 8/3/9 mix-ups)."""
+
+    def __init__(self):
+        import base64, zlib
+        import glyph_templates as G
+        self.TH, self.TW = G.TH, G.TW
+        raw = np.frombuffer(zlib.decompress(base64.b64decode(G.DATA)), dtype=np.uint8)
+        T = raw.reshape(-1, G.TH * G.TW).astype(np.float32) / 255.0
+        T -= T.mean(axis=1, keepdims=True)
+        T /= np.linalg.norm(T, axis=1, keepdims=True) + 1e-9
+        self.T = T
+        self.labels = np.array(list(G.LABELS))
+        self.classes = sorted(set(G.LABELS))
+        self.zones = {k: np.array(v) for k, v in G.ZONES.items()}
+
+    @staticmethod
+    def segments(gray, thr=130):
+        ink = (gray > thr).any(axis=0)
+        runs, s = [], None
+        for x, v in enumerate(list(ink) + [False]):
+            if v and s is None:
+                s = x
+            elif not v and s is not None:
+                runs.append((s, x))
+                s = None
+        return runs
+
+    def _cell(self, gray, s, e):
+        sub = gray[:, max(0, s - 1): e + 1].astype(np.float32)
+        sub = (sub - sub.min()) / (sub.max() - sub.min() + 1e-9)
+        im = Image.fromarray((sub * 255).astype("uint8"))
+        if im.height != self.TH:
+            im = im.resize((max(1, round(im.width * self.TH / im.height)), self.TH), Image.BILINEAR)
+        a = np.asarray(im, dtype=np.float32) / 255.0
+        out = np.zeros((self.TH, self.TW), np.float32)
+        w = min(self.TW, a.shape[1])
+        off = (self.TW - w) // 2
+        out[:, off:off + w] = a[:, :w]
+        return out
+
+    def _zones(self, v):
+        cols = np.nonzero(v.max(axis=0) > 0.4)[0]
+        if cols.size == 0:
+            return np.zeros(15)
+        g = v[:, cols[0]:cols[-1] + 1]
+        rows = np.nonzero(g.max(axis=1) > 0.4)[0]
+        g = g[rows[0]:rows[-1] + 1]
+        return np.asarray(Image.fromarray((g * 255).astype("uint8")).resize((3, 5), Image.BOX)).flatten() / 255.0
+
+    def classify(self, v):
+        p = np.pad(v, 1)
+        S = np.stack([p[1 + dy:1 + dy + self.TH, 1 + dx:1 + dx + self.TW].ravel()
+                      for dy in (-1, 0, 1) for dx in (-1, 0, 1)])
+        S = S - S.mean(axis=1, keepdims=True)
+        S /= np.linalg.norm(S, axis=1, keepdims=True) + 1e-9
+        sc = (S @ self.T.T).max(axis=0)                     # best shift per template
+        best = {c: float(sc[self.labels == c].max()) for c in self.classes}
+        top = sorted(best, key=best.get, reverse=True)
+        cands = [k for k in top[:3] if best[top[0]] - best[k] < 0.04]
+        if len(cands) > 1:                                  # close call: compare stroke layout
+            zv = self._zones(v)
+            pick = min(cands, key=lambda k: float(np.abs(zv - self.zones[k]).sum()))
+        else:
+            pick = top[0]
+        return pick, best[pick]
+
+    def read(self, img_rgb, x0=0):
+        """Text of the glyphs in a band image (full text height). Returns (text, min_score) or (None, 0)."""
+        gray = np.asarray(img_rgb.convert("RGB"), dtype=np.int16).min(axis=2)
+        runs = [r for r in self.segments(gray) if r[0] >= x0]
+        if not runs:
+            return None, 0.0
+        out, worst = "", 1.0
+        H = gray.shape[0]
+        for s, e in runs:
+            rows = np.nonzero((gray[:, s:e] > 130).any(axis=1))[0]
+            if rows.size and (rows[-1] - rows[0] + 1) < 0.4 * H:
+                out += "."
+                continue
+            ch, scv = self.classify(self._cell(gray, s, e))
+            out += ch
+            worst = min(worst, scv)
+        return out, worst
+
+
+_GLYPHS = None
+
+
+def glyphs():
+    global _GLYPHS
+    if _GLYPHS is None:
+        try:
+            _GLYPHS = GlyphMatcher()
+        except Exception:
+            _GLYPHS = False
+    return _GLYPHS or None
+
+
 # ---------------------------------------------------------------- helpers
 def _components(mask, min_px=4):
     """Bounding boxes (x0, y0, x1, y1, count) of 4-connected True regions in a small bool array."""
@@ -538,6 +689,24 @@ def _clean(t):
     return re.sub(r"\s+", " ", t).strip()
 
 
+def looks_like_map_name(t):
+    """True for clean English ('East Entrance to Mushroom Town') or clean Hangul names; False for OCR junk."""
+    if not t:
+        return False
+    if re.search(r"[ㄱ-ㅣ]", t):                     # stray Korean letter pieces = junk
+        return False
+    hangul = len(re.findall(r"[가-힣]", t))
+    latin = len(re.findall(r"[A-Za-z]", t))
+    if hangul and latin:                             # mixed scripts = junk
+        return False
+    if latin:
+        words = re.findall(r"[A-Za-z]+", t)
+        return latin >= 0.7 * len(t.replace(" ", "")) and sum(len(w) >= 3 for w in words) >= 2
+    # Korean minimap text reads too unreliably to show (it can look clean and still be wrong);
+    # Korean maps are shown by their MeowDB name once picked.
+    return False
+
+
 class InfoReader:
     """Name/job (status bar), map name (minimap) and mesos (inventory window)."""
 
@@ -560,12 +729,38 @@ class InfoReader:
         reg = img.crop((x0, max(0, y0), x1, min(img.height, y1))).convert("RGB")
         mid = reg.height // 2
         job = _clean(self.ocr.text(_bright_text(reg.crop((0, 0, reg.width, mid + 1)), main_band=True), "eng", 7))
-        nimg = _bright_text(reg.crop((0, mid - 1, reg.width, reg.height)), main_band=True)
-        name = _clean(self.ocr.text(nimg, "eng", 7))
-        if not re.fullmatch(r"[A-Za-z0-9]{2,13}", name or "") and "kor" in self.lang:
-            name = _clean(self.ocr.text(nimg, "kor", 7)) or name   # Korean character names
         job = re.sub(r"[^A-Za-z ]", "", job or "").strip()
+        name = self._read_name(reg.crop((0, mid - 1, reg.width, reg.height)))
         return (name or None), (job or None)
+
+    def _read_name(self, low):
+        """Read the name line several ways and keep the most common answer.
+        Only returns something that looks like a real name (Latin letters/digits, or Hangul syllables)."""
+        votes = {}
+        wl = "-c tessedit_char_whitelist=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+        for thr in (150, 170, 200):
+            for h in (48, 64):
+                b = _bright_text(low, thresh=thr, target_h=h, main_band=True)
+                for k in (0, 3):
+                    bb = b.filter(ImageFilter.MinFilter(k)) if k else b
+                    t = self.ocr.t.image_to_string(bb, lang="eng", config=f"--psm 7 {wl}").strip()
+                    if re.fullmatch(r"[A-Za-z0-9]{2,13}", t):
+                        votes[t] = votes.get(t, 0) + 1
+        if votes:
+            best = max(votes, key=votes.get)
+            if votes[best] >= 4:
+                return best
+        if "kor" in self.lang:                       # Korean character names
+            for thr in (150, 200):
+                t = self.ocr.text(_bright_text(low, thresh=thr, target_h=48, main_band=True), "kor", 7)
+                t = re.sub(r"\s+", "", t or "")
+                if re.fullmatch(r"[가-힣0-9]{2,8}", t):
+                    votes[t] = votes.get(t, 0) + 3
+        if votes:
+            best = max(votes, key=votes.get)
+            if votes[best] >= 3:
+                return best
+        return None
 
     # ---- map name: minimap window, located by its orange "WORLD" button
     def _world_button(self, img):

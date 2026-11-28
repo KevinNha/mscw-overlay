@@ -13,7 +13,7 @@ Go to the Actions tab, open the latest "Build tracker" run, and download from Ar
 
 ## Use
 1. Run the game in windowed or borderless mode.
-2. Start the tracker. The dashboard opens in your browser. On Windows, a console window stays open; close it to quit.
+2. Start the tracker. A small always-on-top overlay appears. Drag it anywhere. Its buttons are pause/start, reset, open the browser dashboard (map drops and a chart), and close.
 3. **Mesos:** these are read from the inventory window, so keep it open (it can be small) to track them.
 4. **Map:** the first time you're on a map, click **change** next to the map name and pick it from the MeowDB list. The tracker remembers your choice for that map. With an English game client it usually finds the map by itself.
 
@@ -27,7 +27,7 @@ The app isn't signed. If macOS says it's damaged, run this once in Terminal:
 
     xattr -cr /path/to/MSCWTracker.app
 
-Then allow it under System Settings, Privacy & Security, Screen Recording, and reopen it. To quit, press Quit on the dashboard.
+Then allow it under System Settings, Privacy & Security, Screen Recording, and reopen it.
 
 ## Notes
 - Drop rates are MeowDB's "OSMLib reference" rates. MeowDB notes they may differ in Classic World. Community drops are on the linked MeowDB pages.

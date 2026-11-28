@@ -176,8 +176,9 @@ function render() {
   $("avatar").textContent = (ch.name || "?").slice(0,1).toUpperCase();
   $("lv").textContent = ch.level || "?";
   $("job").textContent = ch.job || "—";
-  $("mapname").innerHTML = mp.name ? esc(mp.name) + (mp.ocr && mp.ocr !== mp.name ? ` <small>(${esc(mp.ocr)})</small>` : "")
-                                   : (mp.ocr ? esc(mp.ocr) + " <small>(pick on MeowDB →)</small>" : "—");
+  $("mapname").innerHTML = mp.name ? esc(mp.name) + (mp.seen && mp.seen !== mp.name ? ` <small>(${esc(mp.seen)})</small>` : "")
+                                   : (mp.seen ? esc(mp.seen) + " <small>(pick on MeowDB →)</small>"
+                                              : "Unknown map <small>(pick it →)</small>");
 
   $("fill").style.width = (st.pct || 0) + "%";
   $("exptxt").textContent = st.exp !== null && st.exp !== undefined ? `${st.exp.toLocaleString()} [${st.pct.toFixed(2)}%]` : "—";

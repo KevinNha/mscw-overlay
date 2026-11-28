@@ -64,7 +64,7 @@ class Tracker:
             self.rejects = 0
         else:
             self.rejects += 1
-            if self.rejects >= 5:   # baseline was probably a misread: re-anchor, keep totals
+            if self.rejects >= 3:   # baseline was probably a misread: re-anchor, keep totals
                 self.last, self.req, self.rejects = (exp, pct), None, 0
                 self._update_req(exp, pct)
         return ok
@@ -76,7 +76,7 @@ class Tracker:
             self._record()
             return True
         pe, pp = self.last
-        if pct + 50 < pp and exp < pe:                      # level up
+        if exp < pe and pct < pp - 15:                      # level up (a death costs at most ~10%)
             if self.req:
                 self.total_gain += max(0, self.req - pe) + exp
             self.total_pct += (100 - pp) + pct
@@ -87,7 +87,8 @@ class Tracker:
             # reject OCR glitches: EXP and % must move the same direction, plausibly
             if (de > 0) != (dp > 0) and abs(dp) >= 0.01:
                 return False
-            if self.req and abs(dp) > 0.05:
+            # cross-check EXP vs % only when numbers are big enough for the % rounding not to matter
+            if self.req and self.req >= 2000 and abs(dp) > 0.05:
                 if abs(de / self.req * 100 - dp) > max(0.2, abs(dp) * 0.5):
                     return False
             if dp > 30 or dp < -15:       # bigger than any real gain/death penalty
