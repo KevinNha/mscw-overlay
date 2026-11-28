@@ -29,8 +29,11 @@ jobs:
             Where-Object { $_.Name -ne "eng.traineddata" } | Remove-Item
 
       - name: Build exe
+        shell: bash
         run: |
-          pip install -r requirements.txt pyinstaller
+          set -e
+          test -f maple_exp_overlay.py || { echo "maple_exp_overlay.py must be in the repo root"; ls -R; exit 1; }
+          pip install pillow pytesseract pyinstaller
           pyinstaller --noconfirm --onefile --windowed --name MapleExpOverlay --add-data "build_tess/tesseract;tesseract" maple_exp_overlay.py
 
       - uses: actions/upload-artifact@v4
@@ -62,7 +65,9 @@ jobs:
 
       - name: Build app
         run: |
-          pip install -r requirements.txt pyinstaller
+          set -e
+          test -f maple_exp_overlay.py || { echo "maple_exp_overlay.py must be in the repo root"; ls -R; exit 1; }
+          pip install pillow pytesseract pyobjc-framework-Quartz pyinstaller
           pyinstaller --noconfirm --windowed --name MapleExpOverlay --add-data "build_tess/tesseract:tesseract" maple_exp_overlay.py
           cd dist && ditto -c -k --keepParent MapleExpOverlay.app MapleExpOverlay-mac.zip
 
