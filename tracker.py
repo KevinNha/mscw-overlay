@@ -1,0 +1,152 @@
+"""Session maths: EXP/mesos gained, rates, time to level, training time, start/stop."""
+
+import time
+from collections import deque
+
+RATE_WINDOW_SECONDS = 1800      # EXP/h and mesos/h use the last 30 minutes of training
+LAST_GAIN_SECONDS = 300         # "last 5 min" figure
+SERIES_STEP = 20                # chart point every 20 s of training
+SERIES_MAX = 360                # = 2 hours of chart
+
+
+class Tracker:
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.running = True
+        self.train_s = 0.0          # training time (only counts while running)
+        self._tick = time.time()
+        self.last = None            # (exp, pct)
+        self.req = None             # estimated EXP needed for the current level
+        self.total_gain = 0
+        self.total_pct = 0.0
+        self.levels = 0
+        self.hist = deque()         # (train_s, cumulative_gain, cumulative_pct, cumulative_mesos)
+        self.rejects = 0
+        self.meso_last = None
+        self.meso_gain = 0
+        self.meso_now = None
+        self.series = []            # (train_s, cumulative_gain)
+
+    # ---- clock / start-stop
+    def _advance(self):
+        now = time.time()
+        if self.running:
+            self.train_s += now - self._tick
+        self._tick = now
+
+    def start(self):
+        self._advance()
+        if not self.running:
+            self.running = True
+            self.last = None        # re-baseline: nothing gained while stopped counts
+            self.meso_last = None
+            self.hist.clear()
+
+    def stop(self):
+        self._advance()
+        self.running = False
+
+    # ---- EXP
+    def _update_req(self, exp, pct):
+        if pct >= 1.0:              # low % gives a poor estimate
+            est = exp / (pct / 100)
+            self.req = est if self.req is None else 0.7 * self.req + 0.3 * est
+
+    def feed(self, exp, pct):
+        self._advance()
+        if not self.running:
+            self.last = (exp, pct)  # keep display current while stopped
+            return True
+        ok = self._feed(exp, pct)
+        if ok:
+            self.rejects = 0
+        else:
+            self.rejects += 1
+            if self.rejects >= 5:   # baseline was probably a misread: re-anchor, keep totals
+                self.last, self.req, self.rejects = (exp, pct), None, 0
+                self._update_req(exp, pct)
+        return ok
+
+    def _feed(self, exp, pct):
+        if self.last is None:
+            self.last = (exp, pct)
+            self._update_req(exp, pct)
+            self._record()
+            return True
+        pe, pp = self.last
+        if pct + 50 < pp and exp < pe:                      # level up
+            if self.req:
+                self.total_gain += max(0, self.req - pe) + exp
+            self.total_pct += (100 - pp) + pct
+            self.levels += 1
+            self.req = None
+        else:
+            de, dp = exp - pe, pct - pp
+            # reject OCR glitches: EXP and % must move the same direction, plausibly
+            if (de > 0) != (dp > 0) and abs(dp) >= 0.01:
+                return False
+            if self.req and abs(dp) > 0.05:
+                if abs(de / self.req * 100 - dp) > max(0.2, abs(dp) * 0.5):
+                    return False
+            if dp > 30 or dp < -15:       # bigger than any real gain/death penalty
+                return False
+            self.total_gain += de
+            self.total_pct += dp
+        self.last = (exp, pct)
+        self._update_req(exp, pct)
+        self._record()
+        return True
+
+    # ---- mesos (from the inventory window, when it's open)
+    def feed_mesos(self, value):
+        self._advance()
+        self.meso_now = value
+        if not self.running or self.meso_last is None:
+            self.meso_last = value
+            return
+        d = value - self.meso_last
+        if 0 < d < 5_000_000:       # gains count; spending (potions etc.) doesn't count against you
+            self.meso_gain += d
+        self.meso_last = value
+        self._record()
+
+    def _record(self):
+        t = self.train_s
+        self.hist.append((t, self.total_gain, self.total_pct, self.meso_gain))
+        while self.hist and t - self.hist[0][0] > RATE_WINDOW_SECONDS:
+            self.hist.popleft()
+        if not self.series or t - self.series[-1][0] >= SERIES_STEP:
+            self.series.append((round(t), self.total_gain))
+            if len(self.series) > SERIES_MAX:
+                self.series = self.series[::2]
+
+    def _since(self, seconds):
+        if not self.hist:
+            return 0, 0.0, 0, 0
+        t1, g1, p1, m1 = self.hist[-1]
+        base = next((h for h in self.hist if t1 - h[0] <= seconds), self.hist[0])
+        return g1 - base[1], p1 - base[2], m1 - base[3], t1 - base[0]
+
+    def stats(self):
+        self._advance()
+        tr = max(1.0, self.train_s)
+        s = {"running": self.running, "train_s": self.train_s, "gain": self.total_gain,
+             "levels": self.levels, "exp": self.last[0] if self.last else None,
+             "pct": self.last[1] if self.last else None,
+             "mesos": self.meso_now, "meso_gain": self.meso_gain}
+        s["last5"] = self._since(LAST_GAIN_SECONDS)[0]
+        g, p, mg, span = self._since(RATE_WINDOW_SECONDS)
+        if span >= 30:
+            s["exp_hr"], s["pct_hr"] = g / span * 3600, p / span * 3600
+            s["meso_hr"] = mg / span * 3600
+        else:
+            s["exp_hr"] = self.total_gain / tr * 3600
+            s["pct_hr"] = self.total_pct / tr * 3600
+            s["meso_hr"] = self.meso_gain / tr * 3600
+        s["window_min"] = max(1, round(min(span, RATE_WINDOW_SECONDS) / 60)) if span else 0
+        s["ttl"] = (100 - self.last[1]) / s["pct_hr"] * 3600 if self.last and s["pct_hr"] > 0 else None
+        s["exp_to_level"] = max(0, round(self.req - self.last[0])) if self.req and self.last else None
+        s["series"] = self.series[-180:]
+        return s

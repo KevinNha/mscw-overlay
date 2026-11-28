@@ -1,0 +1,4 @@
+pillow
+pytesseract
+numpy
+pyobjc-framework-Quartz; sys_platform == "darwin"

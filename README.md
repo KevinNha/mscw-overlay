@@ -1,0 +1,34 @@
+# MSCW Tracker
+
+A local EXP / mesos tracker for MapleStory Classic that runs a dashboard in your browser at `http://localhost:8765`.
+
+It shows your character name, job, level and map, the EXP bar, EXP/h, %/h, time to next level, time training, mesos/h, a session chart, and the monsters and drops for your map (from MeowDB). You can start and stop it.
+
+It only takes screenshots of the game window and reads them with OCR. It doesn't read game memory, inject anything, send input, or touch game files. The only website it contacts is MeowDB, for map drops, and those pages are cached for a week.
+
+## Download
+Go to the Actions tab, open the latest "Build tracker" run, and download from Artifacts:
+- `MSCWTracker-windows` contains `MSCWTracker.exe`
+- `MSCWTracker-mac` contains `MSCWTracker.app` (Apple Silicon only)
+
+## Use
+1. Run the game in windowed or borderless mode.
+2. Start the tracker. The dashboard opens in your browser. On Windows, a console window stays open; close it to quit.
+3. **Mesos:** these are read from the inventory window, so keep it open (it can be small) to track them.
+4. **Map:** the first time you're on a map, click **change** next to the map name and pick it from the MeowDB list. The tracker remembers your choice for that map. With an English game client it usually finds the map by itself.
+
+Saved data (cache and map choices) lives in `~/.mscw-tracker`.
+
+### Windows
+SmartScreen may warn because the exe isn't signed. Click More info, then Run anyway.
+
+### Mac
+The app isn't signed. If macOS says it's damaged, run this once in Terminal:
+
+    xattr -cr /path/to/MSCWTracker.app
+
+Then allow it under System Settings, Privacy & Security, Screen Recording, and reopen it. To quit, press Quit on the dashboard.
+
+## Notes
+- Drop rates are MeowDB's "OSMLib reference" rates. MeowDB notes they may differ in Classic World. Community drops are on the linked MeowDB pages.
+- This is a fan-made tool, not affiliated with Nexon.
