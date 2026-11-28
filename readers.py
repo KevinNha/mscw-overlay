@@ -786,12 +786,22 @@ class InfoReader:
         x0, y0, x1, y1 = wb
         bw, bh = x1 - x0, y1 - y0
         cands = []
-        # expanded minimap: two text lines under the title bar, right of the map icon
-        body = img.crop((max(0, int(x1 - bw * 3.9)), int(y1 + bh * 0.4), x1, int(y1 + bh * 4.6)))
+        # expanded minimap: two text lines (street / map) under the title bar, right of the map icon
+        body = img.crop((max(0, int(x1 - bw * 5.2)), int(y1 + bh * 0.4), x1, int(y1 + bh * 4.6))).convert("RGB")
+        self.map_variants = []
         if body.width > 10 and body.height > 10:
-            t = _clean(self.ocr.text(_bright_text(body, thresh=200, target_h=96), self.lang, 6))
-            if len(t) >= 3:
-                cands.append(t)
+            for h, thr in ((96, 190), (72, 190), (96, 215)):
+                im = body.resize((max(1, int(body.width * h / body.height)), h), Image.LANCZOS)
+                a = np.asarray(im, dtype=np.int16)
+                mask = (a[..., 0] > thr) & (a[..., 1] > thr) & (a[..., 2] > thr)   # white text only
+                b = Image.fromarray(np.where(mask, 0, 255).astype("uint8"))
+                pad = Image.new("L", (b.width + 40, b.height + 40), 255)
+                pad.paste(b, (20, 20))
+                lines = [_clean(x) for x in self.ocr.text(pad, self.lang, 6).splitlines() if _clean(x)]
+                if lines:
+                    self.map_variants.append(lines[:2])
+            if self.map_variants:
+                cands.append(" | ".join(self.map_variants[0]))
         # collapsed minimap: name sits in the title bar, left of the buttons
         title = img.crop((max(0, int(x0 - bw * 5.0)), y0 - 2, int(x0 - bw * 0.9), y1 + 3))
         if title.width > 10:

@@ -9,6 +9,27 @@ SERIES_STEP = 20                # chart point every 20 s of training
 SERIES_MAX = 360                # = 2 hours of chart
 
 
+def exp_needed(level):
+    """EXP needed to go from `level` to `level + 1` in MapleStory Classic World (MeowDB's formulas, lv 1-50)."""
+    if 1 <= level <= 5:
+        return (level * level // 2 + 15) * level
+    if 6 <= level <= 50:
+        q = level * level // 3
+        return (q + 19) * q
+    return None
+
+
+def level_from_exp(exp, pct):
+    """Work out the level from the status bar alone: EXP / % gives the level's EXP requirement,
+    which is unique per level. Returns None when the % is too small to tell levels apart."""
+    if exp is None or pct is None or pct < 1.0 or exp <= 0:
+        return None
+    lo = exp / ((pct + 0.01) / 100)                 # the % is shown to 2 decimals
+    hi = exp / (max(pct - 0.01, 0.001) / 100)
+    hits = [lv for lv in range(1, 51) if lo * 0.995 <= exp_needed(lv) <= hi * 1.005]
+    return hits[0] if len(hits) == 1 else None
+
+
 class Tracker:
     def __init__(self):
         self.reset()

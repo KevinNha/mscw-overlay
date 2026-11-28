@@ -240,6 +240,7 @@ async function loadDrops() {
   const id = S.map.id; mapLoadedFor = id;
   $("drops").textContent = "Loading monsters and drops…";
   const r = await fetch("/api/mapinfo").then(r => r.json()).catch(() => ({error: "offline"}));
+  if (r.loading) { mapLoadedFor = null; return; }          // still fetching: try again next refresh
   if (r.error) { $("drops").textContent = "Couldn't load from MeowDB: " + r.error; mapLoadedFor = null; return; }
   if (!r.monsters || !r.monsters.length) {
     $("drops").innerHTML = `No monsters listed for this map. <a class="link" target="_blank" href="${r.url}">Open on MeowDB</a>`; return; }

@@ -9,6 +9,7 @@ IS_WIN = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
 FONT = "Segoe UI" if IS_WIN else "Helvetica Neue"
 W_UI, H_UI = 440, 214
+MAX_MONS = 5
 
 C = {
     "key": "#ff00fe",            # transparent colour for rounded corners (Windows)
@@ -61,8 +62,11 @@ def _pos_file():
 class Overlay:
     """get_state() -> dict snapshot; action(name) for start/stop/reset; open_dashboard(); quit()."""
 
-    def __init__(self, get_state, action, open_dashboard, quit_app):
+    def __init__(self, get_state, action, open_dashboard, quit_app, get_drops=None):
         self.get_state, self.action, self.open_dashboard, self.quit_app = get_state, action, open_dashboard, quit_app
+        self.get_drops = get_drops or (lambda: None)
+        self.show_drops = False
+        self.height = H_UI
         self.root = root = tk.Tk()
         root.title("MSCW Tracker")
         root.overrideredirect(True)
@@ -82,9 +86,12 @@ class Overlay:
         self.cv.pack()
         x, y = self._load_pos()
         root.geometry(f"{W_UI}x{H_UI}+{x}+{y}")
+        if self.show_drops:
+            self._resize(self._drops_height(None))
 
         self.menu = tk.Menu(root, tearoff=0)
         self.menu.add_command(label="Start / Stop", command=self._toggle)
+        self.menu.add_command(label="Show / hide map drops", command=self._toggle_drops)
         self.menu.add_command(label="Reset session", command=lambda: self.action("reset"))
         self.menu.add_command(label="Open dashboard (drops)", command=self.open_dashboard)
         self.menu.add_separator()
@@ -102,6 +109,7 @@ class Overlay:
         try:
             with open(_pos_file()) as f:
                 p = json.load(f)
+            self.show_drops = bool(p.get("drops", False))
             return int(p["x"]), int(p["y"])
         except Exception:
             sw = self.root.winfo_screenwidth()
@@ -110,7 +118,7 @@ class Overlay:
     def _save_pos(self):
         try:
             with open(_pos_file(), "w") as f:
-                json.dump({"x": self.root.winfo_x(), "y": self.root.winfo_y()}, f)
+                json.dump({"x": self.root.winfo_x(), "y": self.root.winfo_y(), "drops": self.show_drops}, f)
         except Exception:
             pass
 
@@ -131,6 +139,22 @@ class Overlay:
         st = self.get_state().get("stats") or {}
         self.action("stop" if st.get("running", True) else "start")
 
+    def _toggle_drops(self):
+        self.show_drops = not self.show_drops
+        self._save_pos()
+        self.tick(once=True)
+
+    def _resize(self, h):
+        if h != self.height:
+            self.height = h
+            self.cv.config(height=h)
+            self.root.geometry(f"{W_UI}x{h}")
+
+    @staticmethod
+    def _drops_height(info):
+        mons = (info or {}).get("monsters") or []
+        return H_UI + 30 + max(1, min(len(mons), MAX_MONS)) * 34 + 8
+
     def _quit(self):
         self._save_pos()
         self.quit_app()
@@ -147,7 +171,7 @@ class Overlay:
         st, ch, mp = S.get("stats") or {}, S.get("char") or {}, S.get("map") or {}
         running = st.get("running", True)
 
-        rrect(cv, 1, 1, W_UI - 2, H_UI - 2, 14, fill=C["body"], outline=C["frame"], width=2)
+        rrect(cv, 1, 1, W_UI - 2, self.height - 2, 14, fill=C["body"], outline=C["frame"], width=2)
         # header: title, character, buttons
         rrect(cv, 3, 3, W_UI - 4, 34, 12, fill=C["header"], outline="")
         cv.create_rectangle(4, 22, W_UI - 5, 34, fill=C["header"], outline="")
@@ -157,6 +181,7 @@ class Overlay:
         t = cv.create_text(31, 18, text=name, anchor="w", fill=C["title"], font=(FONT, 11, "bold"))
         if ch.get("job"):
             cv.create_text(cv.bbox(t)[2] + 8, 19, text=ch["job"], anchor="w", fill=C["sub"], font=(FONT, 9, "bold"))
+        self._button(W_UI - 131, 18, "\u25b4" if self.show_drops else "\u25be", self._toggle_drops, 12)
         self._button(W_UI - 104, 18, "❚❚" if running else "▶", self._toggle, 10)
         self._button(W_UI - 77, 18, "↻", lambda: self.action("reset"), 12)
         self._button(W_UI - 50, 18, "↗", self.open_dashboard, 12)
@@ -220,12 +245,55 @@ class Overlay:
                 cv.create_text(cx + 10, y + 25, text=val, anchor="w", fill=col,
                                font=(FONT, 10 if small else 14, "bold"))
 
-    def tick(self):
+    def draw_drops(self, info, has_map):
+        cv = self.cv
+        y = H_UI - 6
+        cv.create_line(12, y, W_UI - 12, y, fill=C["divider"])
+        cv.create_text(14, y + 14, text="MAP DROPS", anchor="w", fill=C["label"], font=(FONT, 8, "bold"))
+        cv.create_text(W_UI - 14, y + 14, text="MeowDB reference rates", anchor="e", fill=C["label"],
+                       font=(FONT, 7))
+        y += 30
+        if not has_map:
+            cv.create_text(14, y + 10, text="Pick your map on the dashboard (\u2197) to see drops.",
+                           anchor="w", fill=C["value"], font=(FONT, 9))
+            return
+        if not info or info.get("loading"):
+            cv.create_text(14, y + 10, text="Loading from MeowDB\u2026", anchor="w", fill=C["value"], font=(FONT, 9))
+            return
+        if info.get("error"):
+            cv.create_text(14, y + 10, text="Couldn't reach MeowDB", anchor="w", fill=C["warn"], font=(FONT, 9))
+            return
+        mons = info.get("monsters") or []
+        if not mons:
+            cv.create_text(14, y + 10, text="No monsters listed for this map.", anchor="w", fill=C["value"],
+                           font=(FONT, 9))
+            return
+        for mon in mons[:MAX_MONS]:
+            cv.create_text(14, y + 8, text=(mon.get("name") or "Monster")[:30], anchor="w", fill=C["value"],
+                           font=(FONT, 9, "bold"))
+            drops = mon.get("drops") or []
+            line = "   ".join(f"{d['item']} {d['rate']}" for d in drops[:4]) or "no reference rates"
+            # trim to fit the width
+            while len(line) > 8:
+                t = cv.create_text(14, y + 24, text=line, anchor="w", fill=C["label"], font=(FONT, 8))
+                if cv.bbox(t)[2] <= W_UI - 14:
+                    break
+                cv.delete(t)
+                line = line[:-6].rstrip() + "\u2026"
+            y += 34
+
+    def tick(self, once=False):
         try:
-            self.draw(self.get_state())
+            S = self.get_state()
+            info = self.get_drops() if self.show_drops else None
+            self._resize(self._drops_height(info) if self.show_drops else H_UI)
+            self.draw(S)
+            if self.show_drops:
+                self.draw_drops(info, bool((S.get("map") or {}).get("id")))
         except Exception as e:                    # never let a drawing error kill the overlay
             print("overlay:", e)
-        self.root.after(700, self.tick)
+        if not once:
+            self.root.after(700, self.tick)
 
     def run(self):
         self.root.mainloop()

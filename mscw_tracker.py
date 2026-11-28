@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import meowdb
 import readers
-from tracker import Tracker
+from tracker import Tracker, level_from_exp
 from web import INDEX_HTML
 
 PORT = 8765
@@ -57,29 +57,45 @@ def _maps():
     return MAP_LIST["maps"]
 
 
-def resolve_map(ocr_name):
-    """Return (id, name) for an OCR'd minimap name: remembered pick first, then English name match."""
+def _norm(s):
+    return re.sub(r"\s*\((town|hidden street)\)\s*", " ", s.lower()).strip()
+
+
+def match_minimap(variants):
+    """Match OCR'd minimap lines [street, map] against MeowDB's list.
+    The street line reads reliably, so it narrows the list; the map line then only has to be close."""
+    maps = _maps()
+    if not maps or not variants:
+        return None, None
+    best, best_score = None, 0.0
+    for lines in variants:
+        if not re.search(r"[A-Za-z]{3}", " ".join(lines)):
+            continue                                  # Korean client: can't match English names
+        street = lines[0].lower() if len(lines) > 1 else ""
+        name = lines[-1].lower()
+        for m in maps:
+            ns = difflib.SequenceMatcher(None, _norm(m["name"]), name).ratio()
+            ss = difflib.SequenceMatcher(None, (m.get("street") or "").lower(), street).ratio() if street else 0.5
+            score = ns * 0.65 + ss * 0.35
+            if ss >= 0.75 and score > best_score:
+                best, best_score = m, score
+    if best and best_score >= 0.6:
+        return best["id"], best["name"]
+    return None, None
+
+
+def resolve_map(ocr_name, variants=None):
+    """Return (id, name) for the minimap: remembered pick first, then a MeowDB name match."""
     saved = meowdb.load_assignments()
     if ocr_name in saved:
         return saved[ocr_name]["id"], saved[ocr_name]["name"]
     best = max(saved.items(), key=lambda kv: difflib.SequenceMatcher(None, kv[0], ocr_name).ratio(), default=None)
     if best and difflib.SequenceMatcher(None, best[0], ocr_name).ratio() >= 0.75:
         return best[1]["id"], best[1]["name"]
-    if re.search(r"[A-Za-z]{3}", ocr_name):          # English client: match MeowDB names directly
-        maps = _maps()
-        names = {m["name"].lower(): m for m in maps}
-        for cand in (ocr_name, ocr_name.split(" ", 2)[-1]):
-            hit = difflib.get_close_matches(cand.lower(), names.keys(), n=1, cutoff=0.8)
-            if hit:
-                m = names[hit[0]]
-                return m["id"], m["name"]
-        # minimap shows "Street / Map": try matching the tail of the text
-        words = ocr_name.split()
-        for k in range(1, len(words)):
-            hit = difflib.get_close_matches(" ".join(words[k:]).lower(), names.keys(), n=1, cutoff=0.85)
-            if hit:
-                m = names[hit[0]]
-                return m["id"], m["name"]
+    if variants:
+        mid, name = match_minimap(variants)
+        if mid:
+            return mid, name
     return None, None
 
 
@@ -176,19 +192,22 @@ def worker(tracker):
                         with LOCK:
                             cur = dict(STATE["map"])
                         if cur.get("ocr") != map_key:
-                            mid, mname = resolve_map(map_key)
+                            mid, mname = resolve_map(map_key, getattr(info, "map_variants", None))
                             if mid or not cur.get("manual"):
                                 cur = {"ocr": map_key, "id": mid, "name": mname}
                             else:
                                 cur["ocr"] = map_key
                             # only show the raw minimap text when it reads cleanly
-                            cur["seen"] = map_key if readers.looks_like_map_name(map_key) else None
+                            cur["seen"] = None
                             set_state(map=cur)
             except Exception:
                 traceback.print_exc()
-            if len(lv_votes) >= 2:
+            exact = level_from_exp(*r)               # from EXP and %: exact when % >= 1
+            if exact:
+                known_level = exact
+            elif len(lv_votes) >= 2:                 # otherwise the LV badge reading
                 lv, n = Counter(lv_votes).most_common(1)[0]
-                if n >= 2:
+                if n >= 2 and not (known_level and lv < known_level):
                     known_level = lv
             level = known_level
             stats = _stats(tracker)
@@ -217,6 +236,25 @@ def control(cmd):
         STATE["stats"] = stats
         if STATE["status_kind"] == "ok":
             STATE["status"] = "Tracking" if stats["running"] else "Stopped"
+
+
+def current_drops():
+    """Drops for the current map without blocking the overlay (loads in the background)."""
+    with LOCK:
+        mid = STATE["map"].get("id")
+    if not mid:
+        return None
+    if mid not in MAP_CACHE:
+        MAP_CACHE[mid] = {"loading": True}
+        threading.Thread(target=lambda: MAP_CACHE.update({mid: _fetch_detail(mid)}), daemon=True).start()
+    return MAP_CACHE[mid]
+
+
+def _fetch_detail(mid):
+    try:
+        return meowdb.map_detail(mid)
+    except Exception as e:
+        return {"error": str(e)}
 
 
 def snapshot():
@@ -306,7 +344,7 @@ def main():
         from overlay import Overlay
         ov = Overlay(get_state=snapshot, action=control,
                      open_dashboard=lambda: url and webbrowser.open(url),
-                     quit_app=lambda: os._exit(0))
+                     quit_app=lambda: os._exit(0), get_drops=current_drops)
     except Exception as e:                     # no display / tkinter: dashboard only
         print("Overlay unavailable:", e)
         if not url:
