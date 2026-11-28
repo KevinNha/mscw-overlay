@@ -197,17 +197,18 @@ def worker(tracker):
                     if name:
                         vote(name_votes, name)
                     vote(job_votes, job)
-                if polls % 3 == 0:
-                    ms = info.read_mesos(img)
-                    meso_streak = meso_streak + 1 if (ms is not None and ms == last_mesos) else 1
-                    last_mesos = ms
-                    if ms is not None:
-                        prev_ms = tracker.meso_last
-                        big = prev_ms is not None and abs(ms - prev_ms) > max(5000, prev_ms * 0.5)
-                        # normal changes: seen twice; big jumps (selling, or a misread digit): seen 4 times
-                        if meso_streak >= (4 if big else 2):
-                            with TLOCK:
-                                tracker.feed_mesos(ms)
+                ms = info.read_mesos(img)               # every round (fast when unchanged)
+                meso_streak = meso_streak + 1 if (ms is not None and ms == last_mesos) else 1
+                last_mesos = ms
+                if ms is not None:
+                    prev_ms = tracker.meso_last
+                    # a misread usually adds/drops a digit; a real pickup or sale keeps the digit count
+                    # close, so only a change in digit count needs an extra confirmation
+                    odd = prev_ms is not None and abs(len(str(ms)) - len(str(prev_ms))) >= 1 and \
+                        abs(ms - prev_ms) > max(5000, prev_ms * 0.5)
+                    if meso_streak >= (3 if odd else 2):
+                        with TLOCK:
+                            tracker.feed_mesos(ms)
                 if polls % 12 == 1:
                     t = info.read_map(img)
                     if t:

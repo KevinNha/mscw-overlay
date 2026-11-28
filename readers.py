@@ -814,6 +814,34 @@ class InfoReader:
 
     # ---- mesos: inventory window's meso field (gold coin + white box)
     def read_mesos(self, img):
+        box = getattr(self, "_meso_box", None)
+        if box and box[2] <= img.width and box[3] <= img.height:
+            field = img.crop(box)
+            fa = np.asarray(field.convert("RGB"), dtype=np.int16)
+            if (fa.min(axis=2) > 232).mean() > 0.35:            # white meso box still there
+                sig = field.resize((40, 6)).convert("L").tobytes()
+                if getattr(self, "_meso_sig", None) and self._meso_sig[0] == sig:
+                    return self._meso_sig[1]                    # unchanged pixels: same amount
+                val = self._ocr_meso_field(field)
+                if val is not None:
+                    self._meso_sig = (sig, val)
+                    return val
+            self._meso_box = None
+        # full search, at most every couple of seconds while the inventory is closed
+        now = time.time()
+        if now - getattr(self, "_meso_search_t", 0) < 2.0:
+            return None
+        self._meso_search_t = now
+        return self._find_mesos(img)
+
+    def _ocr_meso_field(self, field):
+        bw = _bright_text(field, thresh=110, target_h=40, invert=True, main_band=True)
+        f = split_fields(bw, keep_all=True)
+        if not f:
+            return None
+        return self.exp._ocr_field(bw, f[0][0], f[-1][1], valid=_parse_int)
+
+    def _find_mesos(self, img):
         W, H = img.size
         small = img.convert("RGB").resize((W // 2, H // 2))
         a = np.asarray(small, dtype=np.int16)
@@ -850,11 +878,10 @@ class InfoReader:
                 if not wcol[i:i + 6].any():
                     field = field.crop((0, 0, i, field.height))
                     break
-            bw = _bright_text(field, thresh=110, target_h=40, invert=True, main_band=True)
-            f = split_fields(bw, keep_all=True)
-            if not f:
-                continue
-            val = self.exp._ocr_field(bw, f[0][0], f[-1][1], valid=_parse_int)
+            val = self._ocr_meso_field(field)
             if val is not None:
+                fx = fx0 + 2
+                self._meso_box = (fx, y0 * 2, fx + field.width, y1 * 2 + 2)
+                self._meso_sig = (field.resize((40, 6)).convert("L").tobytes(), val)
                 return val
         return None

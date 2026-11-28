@@ -117,7 +117,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       <div class="stat meso"><label>Mesos / hour</label><b id="mesohr">—</b></div>
       <div class="stat meso"><label>Session mesos</label><b id="mesogain">—</b></div>
     </div>
-    <div class="hint" id="mesohint">Mesos are read from your inventory window — keep it open (even small) to track them.</div>
+    <div class="hint" id="mesohint">Mesos are read whenever your inventory window is open: open it now and then (and right after shopping) to update.</div>
   </section>
 
   <section class="card">

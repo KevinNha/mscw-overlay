@@ -226,7 +226,7 @@ class Overlay:
             [(f"EXP/H · {win}M" if win else "EXP/H", fmt_num(st.get("exp_hr")), C["value"]),
              (nxt, fmt_ttl(st.get("ttl")), C["value"]),
              ("TIME TRAINING", fmt_hms(st.get("train_s")), C["value"])],
-            [("MESOS/H", fmt_num(st.get("meso_hr")) if has_meso else "open inv.", C["meso"]),
+            [("MESOS/H", fmt_num(st.get("meso_hr")) if has_meso else "open inventory", C["meso"]),
              ("SESSION EXP", fmt_num(st.get("gain"), sign=True), C["value"]),
              ("SESSION MESOS", fmt_num(st.get("meso_gain"), sign=True) if has_meso else "-", C["meso"])],
         ]
@@ -238,7 +238,7 @@ class Overlay:
                 if i:
                     cv.create_line(cx, y, cx, y + 36, fill=C["divider"])
                 cv.create_text(cx + 10, y + 6, text=lbl, anchor="w", fill=C["label"], font=(FONT, 7, "bold"))
-                small = val in ("open inv.",)
+                small = val in ("open inventory",)
                 cv.create_text(cx + 10, y + 25, text=val, anchor="w", fill=col,
                                font=(FONT, 10 if small else 14, "bold"))
 
