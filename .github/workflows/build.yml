@@ -1,4 +1,4 @@
-name: Build overlay
+name: Build tracker
 
 on:
   push:
@@ -24,22 +24,23 @@ jobs:
           if (-not (Test-Path "$src\tesseract.exe")) { throw "Tesseract not found at $src" }
           New-Item -ItemType Directory -Force build_tess | Out-Null
           Copy-Item $src -Destination build_tess\tesseract -Recurse
-          # keep only the English model to shrink the exe
+          # keep only the English model, then add Korean (minimap / character names)
           Get-ChildItem build_tess\tesseract\tessdata -Filter *.traineddata |
             Where-Object { $_.Name -ne "eng.traineddata" } | Remove-Item
+          Invoke-WebRequest "https://github.com/tesseract-ocr/tessdata/raw/main/kor.traineddata" -OutFile build_tess\tesseract\tessdata\kor.traineddata
 
       - name: Build exe
         shell: bash
         run: |
           set -e
-          test -f maple_exp_overlay.py || { echo "maple_exp_overlay.py must be in the repo root"; ls -R; exit 1; }
-          pip install pillow pytesseract pyinstaller
-          pyinstaller --noconfirm --onefile --windowed --name MapleExpOverlay --add-data "build_tess/tesseract;tesseract" maple_exp_overlay.py
+          test -f mscw_tracker.py || { echo "mscw_tracker.py must be in the repo root"; ls -R; exit 1; }
+          pip install pillow pytesseract numpy pyinstaller
+          pyinstaller --noconfirm --onefile --console --name MSCWTracker --add-data "build_tess/tesseract;tesseract" mscw_tracker.py
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MapleExpOverlay-windows
-          path: dist/MapleExpOverlay.exe
+          name: MSCWTracker-windows
+          path: dist/MSCWTracker.exe
 
   macos:
     runs-on: macos-latest   # Apple Silicon
@@ -59,6 +60,7 @@ jobs:
           cp "$(brew --prefix)/bin/tesseract" "$T/"
           chmod u+w "$T/tesseract"
           cp "$(brew --prefix)/share/tessdata/eng.traineddata" "$T/tessdata/"
+          curl -fsSL -o "$T/tessdata/kor.traineddata" https://github.com/tesseract-ocr/tessdata/raw/main/kor.traineddata
           dylibbundler -od -b -x "$T/tesseract" -d "$T/libs" -p @executable_path/libs/
           codesign --force -s - "$T"/libs/*.dylib "$T/tesseract"
           "$T/tesseract" --version
@@ -66,12 +68,12 @@ jobs:
       - name: Build app
         run: |
           set -e
-          test -f maple_exp_overlay.py || { echo "maple_exp_overlay.py must be in the repo root"; ls -R; exit 1; }
-          pip install pillow pytesseract pyobjc-framework-Quartz pyinstaller
-          pyinstaller --noconfirm --windowed --name MapleExpOverlay --add-data "build_tess/tesseract:tesseract" maple_exp_overlay.py
-          cd dist && ditto -c -k --keepParent MapleExpOverlay.app MapleExpOverlay-mac.zip
+          test -f mscw_tracker.py || { echo "mscw_tracker.py must be in the repo root"; ls -R; exit 1; }
+          pip install pillow pytesseract numpy pyobjc-framework-Quartz pyinstaller
+          pyinstaller --noconfirm --windowed --name MSCWTracker --add-data "build_tess/tesseract:tesseract" mscw_tracker.py
+          cd dist && ditto -c -k --keepParent MSCWTracker.app MSCWTracker-mac.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MapleExpOverlay-mac
-          path: dist/MapleExpOverlay-mac.zip
+          name: MSCWTracker-mac
+          path: dist/MSCWTracker-mac.zip
