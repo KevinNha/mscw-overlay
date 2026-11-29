@@ -30,10 +30,11 @@ JOBS = ["Beginner", "Warrior", "Fighter", "Page", "Spearman", "Crusader", "White
         "Rogue", "Assassin", "Bandit", "Hermit", "Chief Bandit"]
 
 LOCK = threading.Lock()
-STATE = {"status": "Starting…", "status_kind": "warn", "stats": {},
+STATE = {"status": "Starting…", "status_kind": "warn", "stats": {}, "warn": None,
          "char": {"name": None, "job": None, "level": None},
          "map": {"ocr": None, "id": None, "name": None}}
 CTRL = deque()
+OVERLAY_RECT = [None]          # screen rect of our own overlay, masked out of every capture
 TRACKER = Tracker()
 TLOCK = threading.Lock()      # guards TRACKER between the worker and web requests
 MAP_CACHE = {}          # map_id -> detail dict
@@ -97,6 +98,14 @@ def match_minimap(variants):
             score += 0.15 if _suffix_num(m["name"]) == _suffix_num(lines[-1]) else -0.15
             if ss >= 0.75 and score > best_score:
                 best, best_score = m, score
+            # fallback when MeowDB groups the map under a different street name:
+            # compare "street + map" text as a whole (e.g. "Kerning City Subway Line 2 <Area 3>")
+            full = difflib.SequenceMatcher(None, _norm((m.get("street") or "") + " " + m["name"]),
+                                           " ".join(lines).lower()).ratio()
+            full2 = difflib.SequenceMatcher(None, _norm(m["name"]), " ".join(lines).lower()).ratio()
+            fs = max(full, full2) + (0.1 if _suffix_num(m["name"]) == _suffix_num(lines[-1]) else -0.1)
+            if fs >= 0.85 and fs > best_score:
+                best, best_score = m, fs
     if best and best_score >= 0.6:
         return best["id"], best["name"]
     return None, None
@@ -152,6 +161,8 @@ def worker(tracker):
     lv_votes, name_votes, job_votes = deque(maxlen=7), Counter(), Counter()
     known_level = None                       # last confirmed level; never goes back to "?"
     last_mesos, meso_streak = None, 0
+    saved_levels = {}
+    off = None
     map_key, map_votes = None, Counter()
 
     while True:
@@ -165,8 +176,16 @@ def worker(tracker):
                       status_kind="warn", stats=_stats(tracker))
             time.sleep(POLL_SECONDS)
             continue
+        off = readers.offscreen(rect) if polls % 10 == 0 or off is None else off
+        with LOCK:
+            STATE["warn"] = "Game window is partly off-screen: resize it to fit" if off else None
         try:
             img = readers.grab(rect)
+            ov = OVERLAY_RECT[0]
+            if ov:                                   # never read our own overlay's numbers
+                from PIL import ImageDraw
+                ImageDraw.Draw(img).rectangle((ov[0] - rect[0] - 4, ov[1] - rect[1] - 4,
+                                               ov[2] - rect[0] + 4, ov[3] - rect[1] + 4), fill=(0, 0, 0))
             r = exp.read(img)
         except Exception as e:
             r = None
@@ -228,7 +247,10 @@ def worker(tracker):
                             set_state(map=cur)
             except Exception:
                 traceback.print_exc()
-            exact = level_from_exp(*r)               # from EXP and %: exact when % >= 1
+            cname = name_votes.most_common(1)[0][0] if name_votes else None
+            if known_level is None and cname:
+                known_level = load_level(cname)      # remembered from last time
+            exact = level_from_exp(*r)               # from EXP and %
             if exact:
                 known_level = exact
             elif len(lv_votes) >= 2:                 # otherwise the LV badge reading
@@ -236,6 +258,9 @@ def worker(tracker):
                 if n >= 2 and not (known_level and lv < known_level):
                     known_level = lv
             level = known_level
+            if cname and level and saved_levels.get(cname) != level:
+                save_level(cname, level)
+                saved_levels[cname] = level
             stats = _stats(tracker)
             stats["exp"], stats["pct"] = r
             set_state(status="Tracking" if tracker.running else "Stopped", status_kind="ok",
@@ -252,6 +277,32 @@ def worker(tracker):
                           stats=_stats(tracker))
         prev = r
         time.sleep(POLL_SECONDS)
+
+
+def _levels_path():
+    return os.path.join(meowdb.data_dir(), "levels.json")
+
+
+def load_level(name):
+    try:
+        with open(_levels_path(), encoding="utf-8") as f:
+            return json.load(f).get(name)
+    except Exception:
+        return None
+
+
+def save_level(name, level):
+    try:
+        try:
+            with open(_levels_path(), encoding="utf-8") as f:
+                d = json.load(f)
+        except Exception:
+            d = {}
+        d[name] = level
+        with open(_levels_path(), "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+    except Exception:
+        pass
 
 
 def control(cmd):
@@ -370,7 +421,8 @@ def main():
         from overlay import Overlay
         ov = Overlay(get_state=snapshot, action=control,
                      open_dashboard=lambda: url and webbrowser.open(url),
-                     quit_app=lambda: os._exit(0), get_drops=current_drops)
+                     quit_app=lambda: os._exit(0), get_drops=current_drops,
+                     report_rect=lambda r: OVERLAY_RECT.__setitem__(0, r))
     except Exception as e:                     # no display / tkinter: dashboard only
         print("Overlay unavailable:", e)
         if not url:

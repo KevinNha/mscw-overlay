@@ -167,7 +167,7 @@ function render() {
   const st = S.stats || {}, ch = S.char || {}, mp = S.map || {};
   const pill = $("pill");
   pill.className = "pill " + (S.status_kind === "ok" ? (st.running ? "on" : "") : "warn");
-  $("status").textContent = S.status || "";
+  $("status").textContent = (S.warn ? "⚠ " + S.warn + " · " : "") + (S.status || "");
   const tg = $("toggle");
   tg.textContent = st.running ? "Stop" : "Start";
   tg.className = st.running ? "btn-stop" : "btn-go";

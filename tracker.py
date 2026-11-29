@@ -9,24 +9,34 @@ SERIES_STEP = 20                # chart point every 20 s of training
 SERIES_MAX = 360                # = 2 hours of chart
 
 
+def _build_exp_table():
+    """EXP needed from level L to L+1 in MapleStory Classic World (MeowDB's published formulas)."""
+    table = {}
+    for lv in range(1, 6):
+        table[lv] = (lv * lv // 2 + 15) * lv
+    for lv in range(6, 51):
+        q = lv * lv // 3
+        table[lv] = (q + 19) * q
+    for lv in range(51, 90):                         # trunc(previous x 1.0548)
+        table[lv] = int(table[lv - 1] * 1.0548)
+    return table
+
+
+EXP_TABLE = _build_exp_table()
+
+
 def exp_needed(level):
-    """EXP needed to go from `level` to `level + 1` in MapleStory Classic World (MeowDB's formulas, lv 1-50)."""
-    if 1 <= level <= 5:
-        return (level * level // 2 + 15) * level
-    if 6 <= level <= 50:
-        q = level * level // 3
-        return (q + 19) * q
-    return None
+    return EXP_TABLE.get(level)
 
 
 def level_from_exp(exp, pct):
     """Work out the level from the status bar alone: EXP / % gives the level's EXP requirement,
-    which is unique per level. Returns None when the % is too small to tell levels apart."""
-    if exp is None or pct is None or pct < 1.0 or exp <= 0:
+    which is different for every level. Returns None when the % is too small to tell levels apart."""
+    if exp is None or pct is None or pct < 0.2 or exp <= 0:
         return None
     lo = exp / ((pct + 0.01) / 100)                 # the % is shown to 2 decimals
     hi = exp / (max(pct - 0.01, 0.001) / 100)
-    hits = [lv for lv in range(1, 51) if lo * 0.995 <= exp_needed(lv) <= hi * 1.005]
+    hits = [lv for lv, need in EXP_TABLE.items() if lo * 0.998 <= need <= hi * 1.002]
     return hits[0] if len(hits) == 1 else None
 
 

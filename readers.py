@@ -95,6 +95,22 @@ def find_game_client_rect():
     return max(rects, key=lambda r: (r[2] - r[0]) * (r[3] - r[1])) if rects else None
 
 
+def offscreen(rect):
+    """True when part of the game window is outside the visible desktop (those pixels can't be read)."""
+    try:
+        if IS_WIN:
+            gm = user32.GetSystemMetrics
+            vx, vy, vw, vh = gm(76), gm(77), gm(78), gm(79)
+        else:
+            from PIL import ImageGrab as IG
+            vx, vy = 0, 0
+            vw, vh = IG.grab().size
+        l, t, rr, b = rect
+        return l < vx - 4 or t < vy - 4 or rr > vx + vw + 4 or b > vy + vh + 4
+    except Exception:
+        return False
+
+
 def grab(rect):
     if IS_WIN:
         return ImageGrab.grab(bbox=rect, all_screens=True)
@@ -787,8 +803,13 @@ class InfoReader:
         bw, bh = x1 - x0, y1 - y0
         cands = []
         # expanded minimap: two text lines (street / map) under the title bar, right of the map icon
-        body = img.crop((max(0, int(x1 - bw * 5.2)), int(y1 + bh * 0.4), min(img.width, int(x1 + bw * 0.25)),
+        # the minimap window widens for long names, so start wide and cut at the map icon's right edge
+        body = img.crop((max(0, int(x1 - bw * 9)), int(y1 + bh * 0.4), min(img.width, int(x1 + bw * 0.25)),
                          int(y1 + bh * 4.6))).convert("RGB")
+        dark = (np.asarray(body, dtype=np.int16).max(axis=2) < 70).mean(axis=0)
+        icon_cols = np.nonzero(dark[: int(body.width * 0.6)] > 0.45)[0]
+        if icon_cols.size:
+            body = body.crop((int(icon_cols[-1]) + 4, 0, body.width, body.height))
         self.map_variants = []
         if body.width > 10 and body.height > 10:
             for h, thr in ((96, 190), (72, 190), (96, 215)):

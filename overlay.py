@@ -62,7 +62,8 @@ def _pos_file():
 class Overlay:
     """get_state() -> dict snapshot; action(name) for start/stop/reset; open_dashboard(); quit()."""
 
-    def __init__(self, get_state, action, open_dashboard, quit_app, get_drops=None):
+    def __init__(self, get_state, action, open_dashboard, quit_app, get_drops=None, report_rect=None):
+        self.report_rect = report_rect or (lambda r: None)
         self.get_state, self.action, self.open_dashboard, self.quit_app = get_state, action, open_dashboard, quit_app
         self.get_drops = get_drops or (lambda: None)
         self.show_drops = False
@@ -212,7 +213,9 @@ class Overlay:
 
         # map + status line
         mname = mp.get("name") or mp.get("seen") or "Unknown map (pick on dashboard ↗)"
-        cv.create_text(14, 95, text="◉ " + mname[:40], anchor="w", fill=C["label"], font=(FONT, 9, "bold"))
+        warn = S.get("warn")
+        cv.create_text(14, 95, text=("⚠ " + warn if warn else "◉ " + mname)[:52], anchor="w",
+                       fill=C["warn"] if warn else C["label"], font=(FONT, 9, "bold"))
         state_txt, state_col = ("TRACKING", C["ok"]) if running and kind == "ok" else \
                                ("STOPPED", C["warn"]) if not running else ("WAITING", C["warn"])
         cv.create_text(W_UI - 14, 95, text=state_txt, anchor="e", fill=state_col, font=(FONT, 8, "bold"))
@@ -281,6 +284,8 @@ class Overlay:
 
     def tick(self, once=False):
         try:
+            rx, ry = self.root.winfo_rootx(), self.root.winfo_rooty()
+            self.report_rect((rx, ry, rx + W_UI, ry + self.height))   # so captures can skip us
             S = self.get_state()
             info = self.get_drops() if self.show_drops else None
             self._resize(self._drops_height(info) if self.show_drops else H_UI)
