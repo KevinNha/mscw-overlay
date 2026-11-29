@@ -349,7 +349,7 @@ class Overlay:
                 # only "accessory" apps (no Dock icon) may float over another app's full-screen game
                 app.setActivationPolicy_(1)
                 self._mac_accessory = True
-            wins = [w for w in app.windows() if w.isVisible()]
+            wins = [w for w in app.windows() if w.isVisible() and w.className() == "TKWindow"]   # not menus
             first = not getattr(self, "_mac_logged", False)
             for w in wins:
                 lvl = w.level()

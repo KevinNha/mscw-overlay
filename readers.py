@@ -80,10 +80,16 @@ def _find_rect_mac():
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID) or []
     rects = []
     _MAC_WIN.clear()
+    me = os.getpid()
     for w in wins:
-        if w.get("kCGWindowLayer", 0) != 0:
+        # the game can move to a higher window layer while it's the active app, so don't require layer 0;
+        # just skip menu-bar/system layers and our own overlay
+        if not (0 <= w.get("kCGWindowLayer", 0) < 24) or w.get("kCGWindowOwnerPID") == me:
             continue
-        if _is_game_title(w.get("kCGWindowName")) or _is_game_title(w.get("kCGWindowOwnerName")):
+        owner, title = w.get("kCGWindowOwnerName") or "", w.get("kCGWindowName") or ""
+        if "launcher" in (owner + " " + title).lower():   # the Nexon launcher is also called "MapleStory ..."
+            continue
+        if _is_game_title(title) or _is_game_title(owner):
             b = w["kCGWindowBounds"]
             x, y, bw, bh = int(b["X"]), int(b["Y"]), int(b["Width"]), int(b["Height"])
             rects.append((x, y, x + bw, y + bh))
