@@ -62,7 +62,10 @@ def _pos_file():
 class Overlay:
     """get_state() -> dict snapshot; action(name) for start/stop/reset; open_dashboard(); quit()."""
 
-    def __init__(self, get_state, action, open_dashboard, quit_app, get_drops=None, report_rect=None):
+    def __init__(self, get_state, action, open_dashboard, quit_app, get_drops=None, report_rect=None,
+                 toggle_debug=None, mark_problem=None):
+        self.toggle_debug = toggle_debug or (lambda: None)
+        self.mark_problem = mark_problem or (lambda: None)
         self.report_rect = report_rect or (lambda r: None)
         self.get_state, self.action, self.open_dashboard, self.quit_app = get_state, action, open_dashboard, quit_app
         self.get_drops = get_drops or (lambda: None)
@@ -94,6 +97,9 @@ class Overlay:
         self.menu.add_command(label="Start / Stop", command=self._toggle)
         self.menu.add_command(label="Reset session", command=lambda: self.action("reset"))
         self.menu.add_command(label="Open dashboard", command=self.open_dashboard)
+        self.menu.add_separator()
+        self.menu.add_command(label="Debug log: start / stop", command=self._toggle_debug)
+        self.menu.add_command(label="Mark problem now", command=self.mark_problem)
         self.menu.add_separator()
         self.menu.add_command(label="Quit", command=self._quit)
         self.cv.bind("<ButtonPress-1>", self._press)
@@ -153,6 +159,17 @@ class Overlay:
     def _drops_height(info):
         mons = (info or {}).get("monsters") or []
         return H_UI + 30 + max(1, min(len(mons), MAX_MONS)) * 34 + 8
+
+    def _toggle_debug(self):
+        self.toggle_debug()
+        st = self.get_state()
+        if st.get("debug"):
+            self.root.after(100, lambda: self._flash("Debug log ON - saving to " + st["debug"]))
+        self.tick(once=True)
+
+    def _flash(self, text):
+        self._flash_text, self._flash_until = text, __import__("time").time() + 4
+        self.tick(once=True)
 
     def _quit(self):
         self._save_pos()
@@ -216,6 +233,11 @@ class Overlay:
         warn = S.get("warn")
         cv.create_text(14, 95, text=("⚠ " + warn if warn else "◉ " + mname)[:52], anchor="w",
                        fill=C["warn"] if warn else C["label"], font=(FONT, 9, "bold"))
+        if S.get("debug"):
+            cv.create_oval(W_UI - 120, 91, W_UI - 112, 99, fill="#d63a2f", outline="")
+            cv.create_text(W_UI - 108, 95, text="REC", anchor="w", fill="#d63a2f", font=(FONT, 7, "bold"))
+        if getattr(self, "_flash_until", 0) > __import__("time").time():
+            cv.create_text(W_UI / 2, H_UI - 8, text=self._flash_text[:70], fill=C["label"], font=(FONT, 7))
         state_txt, state_col = ("TRACKING", C["ok"]) if running and kind == "ok" else \
                                ("STOPPED", C["warn"]) if not running else ("WAITING", C["warn"])
         cv.create_text(W_UI - 14, 95, text=state_txt, anchor="e", fill=state_col, font=(FONT, 8, "bold"))

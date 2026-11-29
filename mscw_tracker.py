@@ -18,6 +18,7 @@ import webbrowser
 from collections import Counter, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import debuglog
 import meowdb
 import readers
 from tracker import Tracker, level_from_exp
@@ -30,7 +31,7 @@ JOBS = ["Beginner", "Warrior", "Fighter", "Page", "Spearman", "Crusader", "White
         "Rogue", "Assassin", "Bandit", "Hermit", "Chief Bandit"]
 
 LOCK = threading.Lock()
-STATE = {"status": "Starting…", "status_kind": "warn", "stats": {}, "warn": None,
+STATE = {"status": "Starting…", "status_kind": "warn", "stats": {}, "warn": None, "debug": None,
          "char": {"name": None, "job": None, "level": None},
          "map": {"ocr": None, "id": None, "name": None}}
 CTRL = deque()
@@ -214,6 +215,9 @@ def worker(tracker):
                 ImageDraw.Draw(img).rectangle((ov[0] - rect[0] - 4, ov[1] - rect[1] - 4,
                                                ov[2] - rect[0] + 4, ov[3] - rect[1] + 4), fill=(0, 0, 0))
             r = exp.read(img)
+            if debuglog.enabled():
+                debuglog.log("exp", r, "", f"conf={getattr(exp, 'last_conf', 0):.2f}",
+                             getattr(exp, "last_crop", None))
         except Exception as e:
             r = None
             set_state(status=f"Capture error: {e}", status_kind="warn")
@@ -225,23 +229,14 @@ def worker(tracker):
                 ms = info.read_mesos(img)               # every round (fast when unchanged)
                 now_t = time.time()
                 if ms is not None:
-                    if now_t - last_meso_t > 20:        # first reading after the inventory was closed a while
-                        after_gap = True
+                    with TLOCK:
+                        if now_t - last_meso_t > 20 and tracker.meso_last is not None:
+                            tracker.note_meso_gap()     # inventory was closed for a while
+                        tracker.feed_mesos(ms, after_gap=now_t - last_meso_t > 20)
+                        if debuglog.enabled():
+                            debuglog.log("meso", ms, f"balance={tracker.meso_last} session=+{tracker.meso_gain}",
+                                         f"recent={list(tracker._mh)}", getattr(info, "last_meso_crop", None))
                     last_meso_t = now_t
-                meso_streak = meso_streak + 1 if (ms is not None and ms == last_mesos) else 1
-                last_mesos = ms
-                if ms is not None:
-                    prev_ms = tracker.meso_last
-                    if prev_ms is None:
-                        need = 2                      # starting balance: confirm it once
-                    elif 0 < ms - prev_ms <= max(10_000, prev_ms * 0.02) and len(str(ms)) == len(str(prev_ms)):
-                        need = 1                      # a pickup: count it right away
-                    else:
-                        need = 2                      # drops / big jumps (handled safely by the tracker)
-                    if meso_streak >= need:
-                        with TLOCK:
-                            tracker.feed_mesos(ms, after_gap=after_gap and prev_ms is not None)
-                        after_gap = False
             except Exception:
                 traceback.print_exc()
 
@@ -262,6 +257,9 @@ def worker(tracker):
                     lv = exp.read_level(img)
                     if lv:
                         lv_votes.append(lv)
+                    if debuglog.enabled():
+                        debuglog.log("level", lv, f"exp-table={level_from_exp(*r)}", "",
+                                     getattr(exp, "last_level_crop", None))
                 if sum(name_votes.values()) < 4 or polls % 200 == 0:
                     name, job = info.read_name_job(img)
                     if job:
@@ -280,6 +278,10 @@ def worker(tracker):
                             cur = dict(STATE["map"])
                         if cur.get("ocr") != map_key:
                             mid, mname = resolve_map(map_key, getattr(info, "map_variants", None))
+                            if debuglog.enabled():
+                                debuglog.log("map", map_key, mname or "unknown",
+                                             repr(getattr(info, "map_variants", None)),
+                                             getattr(info, "last_map_crop", None))
                             if mid or not cur.get("manual"):
                                 cur = {"ocr": map_key, "id": mid, "name": mname}
                             else:
@@ -352,6 +354,21 @@ def save_level(name, level):
             json.dump(d, f, ensure_ascii=False)
     except Exception:
         pass
+
+
+def mark_problem():
+    """User pressed 'Mark problem now': log a marker plus the current numbers."""
+    with LOCK:
+        st = dict(STATE.get("stats") or {})
+        mp = dict(STATE.get("map") or {})
+    debuglog.log("MARK", "user marked a problem", f"exp={st.get('exp')} pct={st.get('pct')} "
+                 f"mesos={st.get('mesos')} session_mesos={st.get('meso_gain')}", repr(mp), only_on_change=False)
+
+
+def toggle_debug():
+    debuglog.set_enabled(not debuglog.enabled())
+    with LOCK:
+        STATE["debug"] = debuglog.folder() if debuglog.enabled() else None
 
 
 def control(cmd):
@@ -471,7 +488,8 @@ def main():
         ov = Overlay(get_state=snapshot, action=control,
                      open_dashboard=lambda: url and webbrowser.open(url),
                      quit_app=lambda: os._exit(0), get_drops=current_drops,
-                     report_rect=lambda r: OVERLAY_RECT.__setitem__(0, r))
+                     report_rect=lambda r: OVERLAY_RECT.__setitem__(0, r),
+                     toggle_debug=toggle_debug, mark_problem=mark_problem)
     except Exception as e:                     # no display / tkinter: dashboard only
         print("Overlay unavailable:", e)
         if not url:

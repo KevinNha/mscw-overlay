@@ -29,6 +29,9 @@ The app isn't signed. If macOS says it's damaged, run this once in Terminal:
 
 Then allow it under System Settings, Privacy & Security, Screen Recording, and reopen it.
 
+## Debug log
+Right-click the overlay and choose **Debug log: start / stop**. While it's on, the overlay shows a red **REC** dot, and the tracker saves the small crops it reads (EXP text, meso box, minimap, level tiles) plus what it read and counted to `~/.mscw-tracker/debug/<date-time>/` (a `log.csv` and PNGs, capped at 3,000 images). It never saves full screenshots. When something looks wrong, right-click and choose **Mark problem now** to add a marker to the log.
+
 ## Notes
 - Drop rates are MeowDB's "OSMLib reference" rates. MeowDB notes they may differ in Classic World. Community drops are on the linked MeowDB pages.
 - This is a fan-made tool, not affiliated with Nexon.

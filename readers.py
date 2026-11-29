@@ -355,6 +355,7 @@ class ExpReader:
         if getattr(self, "_sig", None) is not None and self._sig[0] == anchor and self._sig[1] == sig:
             self.last_conf = self._sig[3] if len(self._sig) > 3 else 0.0
             return self._sig[2]
+        self.last_crop = crop
         br = self._green_brackets(crop)
         if not br:
             return None
@@ -434,6 +435,7 @@ class ExpReader:
         if x_right - x0 < th * 2 or y1 - y0 < th:
             return None
         region = win_img.crop((x0, y0, x_right, y1)).convert("RGB")
+        self.last_level_crop = region
         px = region.load()
         W, H = region.size
 
@@ -829,6 +831,7 @@ class InfoReader:
         icon_cols = np.nonzero(dark[: int(body.width * 0.6)] > 0.45)[0]
         if icon_cols.size:
             body = body.crop((int(icon_cols[-1]) + 4, 0, body.width, body.height))
+        self.last_map_crop = body
         msig = body.resize((48, 10)).convert("L").tobytes() if body.width > 10 and body.height > 10 else None
         if msig and getattr(self, "_map_sig", None) and self._map_sig[0] == msig:
             self.map_variants = self._map_sig[1]
@@ -870,6 +873,7 @@ class InfoReader:
                 if getattr(self, "_meso_sig", None) and self._meso_sig[0] == sig:
                     return self._meso_sig[1]                    # unchanged pixels: same amount
                 val = self._ocr_meso_field(field)
+                self.last_meso_crop = field
                 if val is not None:
                     self._meso_sig = (sig, val)
                     return val
@@ -922,6 +926,7 @@ class InfoReader:
             field = img.crop((fx0, fy0, sx0 + end, fy1))
             fx0 = fx0 - 2
             val = self._ocr_meso_field(field)
+            self.last_meso_crop = field
             if val is not None:
                 fx = fx0 + 2
                 self._meso_box = (fx, fy0, fx + field.width, fy1)

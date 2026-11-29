@@ -56,6 +56,7 @@ class Tracker:
         self.hist = deque()         # (train_s, cumulative_gain, cumulative_pct, cumulative_mesos)
         self.rejects = 0
         self.meso_last = None
+        self._mh, self._mrep, self._gap_pending = [], 0, False
         self.meso_gain = 0
         self.meso_now = None
         self.series = []            # (train_s, cumulative_gain)
@@ -72,7 +73,7 @@ class Tracker:
         if not self.running:
             self.running = True
             self.last = None        # re-baseline: nothing gained while stopped counts
-            self.meso_last = None
+            self.meso_last, self._mh, self._mrep = None, [], 0
             self.hist.clear()
 
     def stop(self):
@@ -133,47 +134,50 @@ class Tracker:
 
     # ---- mesos (from the inventory window, when it's open)
     def feed_mesos(self, value, after_gap=False):
-        """Inventory meso readings. Gains count; spending doesn't count against you.
-        A reading that dips and then comes back (an OCR flicker such as 1847 -> 1647 -> 1847)
-        must not count the recovery as income, so after any drop, gains only count above the
-        recent peak until the drop has lasted a minute (i.e. it was real spending)."""
+        """Inventory meso readings -> session income.
+        Raw readings go through a median of the last three different values, so a one-off
+        misread (an 8 read as a 6, a dropped digit) never counts, up or down. A value that stays
+        the same for a few rounds is confirmed on its own (no more pickups to compare with)."""
         self._advance()
-        now = time.time()
-        if self.meso_last is None or not self.running:
-            self.meso_now = self.meso_last = self.meso_peak = value
-            self._meso_drop_t = None
+        self.meso_now = value
+        if not self.running:
+            self.meso_last, self._mh, self._mrep = value, [value], 0
             return
-        if value == self.meso_last:
-            if self._meso_drop_t and now - self._meso_drop_t > 60:
-                self.meso_peak, self._meso_drop_t = value, None     # the drop was real spending
-            self.meso_now = value
+        if self.meso_last is None:                    # starting balance: the same reading twice
+            if self._mh and value == self._mh[-1]:
+                self.meso_last, self._mh, self._mrep = value, [value], 0
+            else:
+                self._mh = [value]
             return
-        if value < self.meso_last:                    # spent, or a misread dip
-            if self._meso_drop_t is None:
-                self._meso_drop_t = now
+        if after_gap:
+            self._mh = [self.meso_last]               # compare against the last confirmed balance only
+        if value != self._mh[-1]:
+            self._mh.append(value)
+            self._mrep = 0
         else:
-            jump = value - self.meso_last
-            if jump > max(10_000, self.meso_last * 0.02):
-                if after_gap and len(str(value)) - len(str(self.meso_last)) <= 1:
-                    # the inventory was closed for a while: this is what you picked up meanwhile
-                    self.meso_gain += value - max(self.meso_last, self.meso_peak)
-                    self.meso_last = self.meso_now = self.meso_peak = value
-                    self._meso_drop_t = None
-                    self._record()
-                    return
-                # with continuous readings, a jump this big is a corrected misread or a vendor sale:
-                # start counting from here rather than calling it income
-                self.meso_last = self.meso_now = self.meso_peak = value
-                self._meso_drop_t = None
-                return
-            floor = max(self.meso_last, self.meso_peak)
-            d = value - floor
-            if d > 0:
-                self.meso_gain += d
-            if value >= self.meso_peak:
-                self.meso_peak, self._meso_drop_t = value, None
-        self.meso_last = self.meso_now = value
+            self._mrep += 1
+            if self._mrep == 3:                       # steady for a few rounds: confirm it
+                self._mh.append(value)
+        self._mh = self._mh[-3:]
+        if len(self._mh) < 3:
+            return
+        filt = sorted(self._mh)[1]                    # median of the last three readings
+        d = filt - self.meso_last
+        if d == 0:
+            return
+        if d < 0 and -d < max(200, self.meso_last * 0.01):
+            return                                    # tiny wobble from reading order, not spending
+        if 0 < d <= max(10_000, self.meso_last * 0.02):
+            self.meso_gain += d                       # pickups
+        elif d > 0 and self._gap_pending and len(str(filt)) - len(str(self.meso_last)) <= 1:
+            self.meso_gain += d                       # picked up while the inventory was closed
+        # d < 0 (spent) or an implausible jump: start counting from the new balance
+        self._gap_pending = False
+        self.meso_last = filt
         self._record()
+
+    def note_meso_gap(self):
+        self._gap_pending = True
 
     def _record(self):
         t = self.train_s
