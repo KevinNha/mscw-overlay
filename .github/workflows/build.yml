@@ -3,7 +3,12 @@ name: Build tracker
 on:
   push:
     branches: [main]
+  release:
+    types: [published]     # publishing a release on GitHub builds both apps and attaches them to it
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   windows:
@@ -71,11 +76,27 @@ jobs:
         run: |
           set -e
           test -f mscw_tracker.py || { echo "mscw_tracker.py must be in the repo root"; ls -R; exit 1; }
-          pip install pillow pytesseract numpy pyobjc-framework-Quartz pyinstaller
-          pyinstaller --noconfirm --windowed --hidden-import glyph_templates --hidden-import glyph_templates_meso --name MSCWTracker --add-data "build_tess/tesseract:tesseract" mscw_tracker.py
+          pip install pillow pytesseract numpy pyobjc-framework-Quartz pyobjc-framework-Cocoa pyinstaller
+          pyinstaller --noconfirm --windowed --hidden-import glyph_templates --hidden-import glyph_templates_meso --hidden-import AppKit --hidden-import Quartz --name MSCWTracker --add-data "build_tess/tesseract:tesseract" mscw_tracker.py
           cd dist && ditto -c -k --keepParent MSCWTracker.app MSCWTracker-mac.zip
 
       - uses: actions/upload-artifact@v4
         with:
           name: MSCWTracker-mac
           path: dist/MSCWTracker-mac.zip
+
+  release:
+    if: github.event_name == 'release'
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: Attach the apps to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name }}
+          files: |
+            out/MSCWTracker-windows/MSCWTracker.exe
+            out/MSCWTracker-mac/MSCWTracker-mac.zip
