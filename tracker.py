@@ -18,7 +18,9 @@ def _build_exp_table():
         q = lv * lv // 3
         table[lv] = (q + 19) * q
     for lv in range(51, 90):                         # trunc(previous x 1.0548)
-        table[lv] = int(table[lv - 1] * 1.0548)
+        table[lv] = table[lv - 1] * 10548 // 10000
+    for lv in range(90, 100):                        # trunc(previous x 2.1); level cap is 100
+        table[lv] = table[lv - 1] * 21 // 10
     return table
 
 
