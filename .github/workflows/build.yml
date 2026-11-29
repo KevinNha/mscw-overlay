@@ -37,7 +37,7 @@ jobs:
           pip install pillow pytesseract numpy
           # build PyInstaller's launcher from source: the prebuilt one is shared by malware and gets flagged
           PYINSTALLER_COMPILE_BOOTLOADER=1 pip install --no-binary pyinstaller pyinstaller
-          pyinstaller --noconfirm --onefile --windowed --noupx --name MSCWTracker --add-data "build_tess/tesseract;tesseract" mscw_tracker.py
+          pyinstaller --noconfirm --onefile --windowed --noupx --hidden-import glyph_templates --hidden-import glyph_templates_meso --name MSCWTracker --add-data "build_tess/tesseract;tesseract" mscw_tracker.py
 
       - uses: actions/upload-artifact@v4
         with:
@@ -72,7 +72,7 @@ jobs:
           set -e
           test -f mscw_tracker.py || { echo "mscw_tracker.py must be in the repo root"; ls -R; exit 1; }
           pip install pillow pytesseract numpy pyobjc-framework-Quartz pyinstaller
-          pyinstaller --noconfirm --windowed --name MSCWTracker --add-data "build_tess/tesseract:tesseract" mscw_tracker.py
+          pyinstaller --noconfirm --windowed --hidden-import glyph_templates --hidden-import glyph_templates_meso --name MSCWTracker --add-data "build_tess/tesseract:tesseract" mscw_tracker.py
           cd dist && ditto -c -k --keepParent MSCWTracker.app MSCWTracker-mac.zip
 
       - uses: actions/upload-artifact@v4
