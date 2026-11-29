@@ -385,27 +385,28 @@ class ExpReader:
         digits = fl[last_label + 1:]
         if digits and digits[0][0] <= 2:              # cut off at the crop edge
             digits = digits[1:]
-        if not digits:
-            return None
+        # at high levels the game shows only "EXP. [84.67%]" - no number
+        pct_only = not digits
         num = pct = None
         conf = 0.0
         gm = glyphs()
         if gm:
             # template reader on the raw (unscaled) pixels
-            label_right = int(digits[0][0] * sc) - 1
-            band_l = crop.crop((max(0, l0 - th * 8), by0, l0, by1))
-            t_num, s1 = gm.read(band_l, x0=max(0, label_right))
+            if not pct_only:
+                label_right = int(digits[0][0] * sc) - 1
+                band_l = crop.crop((max(0, l0 - th * 8), by0, l0, by1))
+                t_num, s1 = gm.read(band_l, x0=max(0, label_right))
+                t_num = (t_num or "").replace(".", "").replace(",", "")   # thousands separators (12,647)
+                if t_num and s1 > 0.6 and re.fullmatch(r"\d+", t_num):
+                    num = int(t_num)
+                    conf = s1
             t_pct, s2 = gm.read(crop.crop((l1 + 1, by0, r0, by1)))
-            t_num = (t_num or "").replace(".", "").replace(",", "")   # thousands separators (12,647)
-            if t_num and s1 > 0.6 and re.fullmatch(r"\d+", t_num):
-                num = int(t_num)
-                conf = s1
             if t_pct and s2 > 0.6:
                 m = re.fullmatch(r"(\d{1,2})\.(\d{2})%", t_pct)
                 if m:
                     pct = float(f"{m.group(1)}.{m.group(2)}")
-                    conf = min(conf, s2) if num is not None else 0.0
-        if num is None:
+                    conf = s2 if pct_only else (min(conf, s2) if num is not None else 0.0)
+        if num is None and not pct_only:
             conf = 0.0                                 # OCR fallback: not trusted on a single read
             num = self._ocr_field(bl, digits[0][0], digits[-1][1], valid=_parse_int)
         if pct is None:
@@ -416,7 +417,7 @@ class ExpReader:
             if not fm:
                 return None
             pct = self._ocr_field(bm, fm[0][0], fm[-1][1], valid=_parse_pct)
-        if num is None or pct is None:
+        if pct is None or (num is None and not pct_only):
             return None
         if pct >= 100:
             return None

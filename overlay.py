@@ -220,11 +220,14 @@ class Overlay:
                 cv.create_line(gx0 + 6, 55, fx - 4, 55, fill=C["fill_hi"])
         mid = (gx0 + gx1) / 2
         kind = S.get("status_kind")
-        if kind != "ok" or st.get("exp") is None:
+        if kind != "ok" or st.get("pct") is None:
             cv.create_text(mid, 62, text=(S.get("status") or "")[:44], fill="#ffd9a0", font=(FONT, 9, "bold"))
         else:
-            tid = cv.create_text(mid + 14, 62, text=f"{st['exp']:,} [{pct:.2f}%]", fill="#ffffff",
-                                 font=(FONT, 10, "bold"))
+            if st.get("exp") is None:
+                txt = f"[{pct:.2f}%]"                      # only the % is shown in game
+            else:
+                txt = ("~" if st.get("exp_est") else "") + f"{st['exp']:,} [{pct:.2f}%]"
+            tid = cv.create_text(mid + 14, 62, text=txt, fill="#ffffff", font=(FONT, 10, "bold"))
             cv.create_text(cv.bbox(tid)[0] - 6, 62, text="EXP", anchor="e", fill=C["exp_lbl"],
                            font=(FONT, 9, "bold italic"))
 

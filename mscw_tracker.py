@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import debuglog
 import meowdb
 import readers
-from tracker import Tracker, level_from_exp
+from tracker import Tracker, level_from_exp, exp_needed
 from web import INDEX_HTML
 
 PORT = 8765
@@ -183,6 +183,11 @@ def worker(tracker):
         return
     exp = readers.ExpReader(ocr)
     info = readers.InfoReader(ocr, exp)
+    # self-check: the digit templates must be present (a build that misses them silently gets worse)
+    missing = [n for n, f in (("EXP digits", readers.glyphs), ("meso digits", readers.meso_glyphs)) if not f()]
+    if missing:
+        with LOCK:
+            STATE["selfcheck"] = "Missing " + " and ".join(missing) + " templates: rebuild the app"
     prev, fails, polls = None, 0, 0
     lv_votes, name_votes, job_votes = deque(maxlen=7), Counter(), Counter()
     known_level = None                       # last confirmed level; never goes back to "?"
@@ -206,7 +211,8 @@ def worker(tracker):
             continue
         off = readers.offscreen(rect) if polls % 10 == 0 or off is None else off
         with LOCK:
-            STATE["warn"] = "Game window is partly off-screen: resize it to fit" if off else None
+            STATE["warn"] = ("Game window is partly off-screen: resize it to fit" if off
+                             else STATE.get("selfcheck"))
         try:
             img = readers.grab(rect)
             ov = OVERLAY_RECT[0]
@@ -251,6 +257,7 @@ def worker(tracker):
             with TLOCK:
                 tracker.feed(*r)
                 leveled = tracker.levels > levels_before
+                need = exp_needed(known_level) if (r[0] is None and known_level) else None
             try:
                 if leveled:
                     lv_votes.clear()
@@ -297,7 +304,7 @@ def worker(tracker):
             cname = name_votes.most_common(1)[0][0] if name_votes else None
             if known_level is None and cname:
                 known_level = load_level(cname)      # remembered from last time
-            exact = level_from_exp(*r)               # from EXP and %
+            exact = level_from_exp(*r) if r[0] is not None else None   # from EXP and %
             if exact:
                 known_level = exact
             elif len(lv_votes) >= 2:                 # otherwise the LV badge reading
@@ -310,6 +317,15 @@ def worker(tracker):
                 saved_levels[cname] = level
             stats = _stats(tracker)
             stats["exp"], stats["pct"] = r
+            if r[0] is None and need:
+                # % only on screen: estimate amounts from the EXP needed for this level
+                stats["exp"] = int(r[1] / 100 * need)
+                stats["exp_est"] = True
+                if stats.get("pct_hr") is not None:
+                    stats["exp_hr"] = stats["pct_hr"] / 100 * need
+                stats["exp_to_level"] = int((100 - r[1]) / 100 * need)
+                g = tracker.total_pct
+                stats["gain"] = g / 100 * need if g else 0
             shown = r
             set_state(status="Tracking" if tracker.running else "Stopped", status_kind="ok",
                       stats=stats,
@@ -327,6 +343,8 @@ def worker(tracker):
             # EXP mid-change this round: still refresh mesos / timers on screen
             st = _stats(tracker)
             st["exp"], st["pct"] = shown
+            if shown[0] is None:
+                st["exp"] = None
             with LOCK:
                 STATE["stats"] = st
         prev = r

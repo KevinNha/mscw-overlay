@@ -181,7 +181,9 @@ function render() {
                                               : "Unknown map <small>(pick it →)</small>");
 
   $("fill").style.width = (st.pct || 0) + "%";
-  $("exptxt").textContent = st.exp !== null && st.exp !== undefined ? `${st.exp.toLocaleString()} [${st.pct.toFixed(2)}%]` : "—";
+  $("exptxt").textContent = st.pct === null || st.pct === undefined ? "—"
+    : (st.exp === null || st.exp === undefined ? `[${st.pct.toFixed(2)}%]`
+       : `${st.exp_est ? "~" : ""}${st.exp.toLocaleString()} [${st.pct.toFixed(2)}%]`);
   $("exphr").textContent = fmt(st.exp_hr);
   $("win").textContent = st.window_min ? `· ${st.window_min}m` : "";
   $("ttl").innerHTML = ttl(st.ttl) + (st.exp_to_level ? ` <small>${fmt(st.exp_to_level)} to go</small>` : "");

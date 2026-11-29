@@ -55,6 +55,7 @@ class Tracker:
         self.levels = 0
         self.hist = deque()         # (train_s, cumulative_gain, cumulative_pct, cumulative_mesos)
         self.rejects = 0
+        self.virtual = False
         self.meso_last = None
         self._mh, self._mrep, self._gap_pending = [], 0, False
         self.meso_gain = 0
@@ -88,6 +89,14 @@ class Tracker:
 
     def feed(self, exp, pct):
         self._advance()
+        if exp is None:                  # only the % is visible (high levels)
+            if not self.virtual:
+                self.last, self.req, self.hist = None, None, deque()
+            self.virtual = True
+            exp = int(round(pct * 1000))
+        elif self.virtual:               # real numbers again: start over from here
+            self.virtual = False
+            self.last, self.req, self.hist = None, None, deque()
         if not self.running:
             self.last = (exp, pct)  # keep display current while stopped
             return True
@@ -215,5 +224,10 @@ class Tracker:
         s["window_min"] = max(1, round(min(span, RATE_WINDOW_SECONDS) / 60)) if span else 0
         s["ttl"] = (100 - self.last[1]) / s["pct_hr"] * 3600 if self.last and s["pct_hr"] > 0 else None
         s["exp_to_level"] = max(0, round(self.req - self.last[0])) if self.req and self.last else None
+        if self.virtual:                 # EXP amounts unknown: only % based figures are meaningful
+            s["exp"] = None
+            for k in ("gain", "last5", "exp_hr", "exp_to_level"):
+                s[k] = None
+            s["pct_only"] = True
         s["series"] = self.series[-180:]
         return s
