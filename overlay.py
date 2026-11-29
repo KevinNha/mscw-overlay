@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import time
 import tkinter as tk
 
 IS_WIN = sys.platform == "win32"
@@ -328,25 +329,52 @@ class Overlay:
                 line = line[:-6].rstrip() + "\u2026"
             y += 34
 
+    def _mac_log(self, msg):
+        try:
+            d = os.path.join(os.path.expanduser("~"), ".mscw-tracker")
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "overlay-mac.log"), "a", encoding="utf-8") as f:
+                f.write(time.strftime("%H:%M:%S ") + msg + "\n")
+        except Exception:
+            pass
+
     def _mac_float(self):
         """macOS ignores Tk's -topmost once another app (the game) is in front. Raise our window to the
         floating level, keep it visible when we're not the active app, and show it on every Space and
-        over full-screen windows."""
+        over full-screen windows. Anything odd goes to ~/.mscw-tracker/overlay-mac.log."""
         try:
             from AppKit import NSApp
-            for w in NSApp().windows():
-                w.setLevel_(25)                         # NSStatusWindowLevel: above normal app windows
-                w.setHidesOnDeactivate_(False)
-                w.setCollectionBehavior_((1 << 0) | (1 << 4) | (1 << 8))   # all Spaces, stationary, full-screen aux
-                w.orderFrontRegardless()
+            app = NSApp()
+            if not getattr(self, "_mac_accessory", False):
+                # only "accessory" apps (no Dock icon) may float over another app's full-screen game
+                app.setActivationPolicy_(1)
+                self._mac_accessory = True
+            wins = [w for w in app.windows() if w.isVisible()]
+            first = not getattr(self, "_mac_logged", False)
+            for w in wins:
+                lvl = w.level()
+                if lvl != 101:
+                    if not first:
+                        self._mac_log(f"level was reset to {lvl} on {w.className()} - raising again")
+                    w.setLevel_(101)                    # pop-up menu level: above every normal window
+                    w.setHidesOnDeactivate_(False)
+                    w.setCollectionBehavior_((1 << 0) | (1 << 4) | (1 << 6) | (1 << 8))
+                    w.orderFrontRegardless()
+                if first:
+                    self._mac_log(f"window {w.className()} level {lvl} -> {w.level()} "
+                                  f"hidesOnDeactivate={w.hidesOnDeactivate()} frame={tuple(w.frame())}")
+            if first and wins:
+                self._mac_logged = True
+                self._mac_log(f"activation policy {app.activationPolicy()}, {len(wins)} visible window(s)")
         except Exception as e:
-            print("overlay: can't float window:", e)
+            if not getattr(self, "_mac_err", False):
+                self._mac_err = True
+                self._mac_log(f"can't float window: {e!r}")
 
     def tick(self, once=False):
         if IS_MAC and not once:
             self._mac_ticks = getattr(self, "_mac_ticks", 0) + 1
-            if self._mac_ticks % 10 == 1:              # re-assert every few seconds (Spaces / full screen)
-                self._mac_float()
+            self._mac_float()                          # cheap: only re-raises if something lowered us
         try:
             rx, ry = self.root.winfo_rootx(), self.root.winfo_rooty()
             self.report_rect((rx, ry, rx + W_UI, ry + self.height))   # so captures can skip us
