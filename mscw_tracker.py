@@ -286,6 +286,11 @@ def worker(tracker):
             if CTRL.popleft() == "recal":
                 exp.anchor = None
 
+        if not readers.mac_can_capture():
+            set_state(status="Allow Screen Recording for MSCWTracker in System Settings, then quit and reopen it",
+                      status_kind="warn", stats=_stats(tracker))
+            time.sleep(2)
+            continue
         rect = readers.find_game_client_rect()
         if not rect:
             set_state(status="MapleStory window not found" + (" (allow Screen Recording)" if readers.IS_MAC else ""),

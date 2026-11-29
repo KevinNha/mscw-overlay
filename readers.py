@@ -91,6 +91,26 @@ def _find_rect_mac():
     return rects
 
 
+_MAC_ACCESS = {"asked": False}
+
+
+def mac_can_capture():
+    """True when macOS allows us to read the screen. Asks once; never keeps capturing without permission
+    (every blocked capture makes macOS show its permission prompt again)."""
+    if not IS_MAC:
+        return True
+    try:
+        from Quartz import CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess
+    except Exception:
+        return True                                  # older macOS without these calls
+    if CGPreflightScreenCaptureAccess():
+        return True
+    if not _MAC_ACCESS["asked"]:
+        _MAC_ACCESS["asked"] = True
+        CGRequestScreenCaptureAccess()               # shows the prompt once
+    return False
+
+
 _MAC_WIN = {}          # window rect -> macOS window number, for capturing just the game window
 WINDOW_ONLY = [False]  # True when the last grab captured only the game window (our overlay can't be in it)
 
@@ -126,9 +146,7 @@ def offscreen(rect):
             gm = user32.GetSystemMetrics
             vx, vy, vw, vh = gm(76), gm(77), gm(78), gm(79)
         else:
-            from PIL import ImageGrab as IG
-            vx, vy = 0, 0
-            vw, vh = IG.grab().size
+            return False        # Mac captures the game window itself, so off-screen parts are still readable
         l, t, rr, b = rect
         return l < vx - 4 or t < vy - 4 or rr > vx + vw + 4 or b > vy + vh + 4
     except Exception:
