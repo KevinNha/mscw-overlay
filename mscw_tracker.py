@@ -227,6 +227,8 @@ def worker(tracker):
         if img is not None:
             try:
                 ms = info.read_mesos(img)               # every round (fast when unchanged)
+                if ms is None and debuglog.enabled() and info.meso_miss:
+                    debuglog.log("meso-miss", info.meso_miss, "", "", getattr(info, "last_meso_crop", None))
                 now_t = time.time()
                 if ms is not None:
                     with TLOCK:

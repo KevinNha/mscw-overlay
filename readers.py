@@ -551,9 +551,10 @@ class GlyphMatcher:
     taken from real screenshots (crisp and window-scaled). Faster and far more reliable
     than general OCR for this pixel font (7/1/2 and 8/3/9 mix-ups)."""
 
-    def __init__(self, module="glyph_templates", dark=False):
-        import base64, zlib, importlib
-        G = importlib.import_module(module)
+    def __init__(self, G=None, dark=False):
+        import base64, zlib
+        if G is None:
+            import glyph_templates as G             # plain imports so the packaged .exe includes them
         self.dark = dark
         self.TH, self.TW = G.TH, G.TW
         raw = np.frombuffer(zlib.decompress(base64.b64decode(G.DATA)), dtype=np.uint8)
@@ -662,7 +663,8 @@ def meso_glyphs():
     global _MESO_GLYPHS
     if _MESO_GLYPHS is None:
         try:
-            _MESO_GLYPHS = GlyphMatcher("glyph_templates_meso", dark=True)
+            import glyph_templates_meso
+            _MESO_GLYPHS = GlyphMatcher(glyph_templates_meso, dark=True)
         except Exception:
             _MESO_GLYPHS = False
     return _MESO_GLYPHS or None
@@ -885,6 +887,7 @@ class InfoReader:
 
     # ---- mesos: inventory window's meso field (gold coin + white box)
     def read_mesos(self, img):
+        self.meso_miss = None
         box = getattr(self, "_meso_box", None)
         if box and box[2] <= img.width and box[3] <= img.height:
             field = img.crop(box)
@@ -898,13 +901,20 @@ class InfoReader:
                 if val is not None:
                     self._meso_sig = (sig, val)
                     return val
+                self.meso_miss = "box found but digits unreadable"
+            else:
+                self.meso_miss = "meso box not where it was (moved/covered)"
+                self.last_meso_crop = field
             self._meso_box = None
-        # full search, at most every couple of seconds while the inventory is closed
+        # full search, at most every second while the inventory is closed
         now = time.time()
         if now - getattr(self, "_meso_search_t", 0) < 1.0:
             return None
         self._meso_search_t = now
-        return self._find_mesos(img)
+        v = self._find_mesos(img)
+        if v is None and self.meso_miss is None:
+            self.meso_miss = "no meso box found on screen"
+        return v
 
     def _ocr_meso_field(self, field):
         gm = meso_glyphs()
