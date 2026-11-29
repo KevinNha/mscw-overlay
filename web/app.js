@@ -1,10 +1,10 @@
 // Browser version: capture the game window with screen sharing, read EXP and mesos, show the overlay
 // in the page and in an always-on-top picture-in-picture window.
 
-import { ExpReader, MesoReader } from "./readers.js?v38";
-import { Tracker, levelFromExp, expNeeded } from "./tracker.js?v38";
+import { ExpReader, MesoReader } from "./readers.js?0.39";
+import { Tracker, levelFromExp, expNeeded } from "./tracker.js?0.39";
 
-const VERSION = "v38";   // bump with every change (also in index.html and readers.js)
+const VERSION = "0.39";   // 0.x until a stable release; bump with every change (also in index.html and readers.js)
 
 const POLL_MS = 350;
 const $ = id => document.getElementById(id);
@@ -73,6 +73,8 @@ function processFrame() {
   }
   render();
   if (t - lastPreview > 1000) { lastPreview = t; drawPreview(); }
+  const ev = tracker.events.join("\n");
+  if ($("mesolog").textContent !== ev) $("mesolog").textContent = ev || "(nothing yet)";
   $("diag").textContent = `capture ${canvas.width}×${canvas.height} · read in ${Math.round(performance.now() - t)} ms` +
     (exp.lastConf ? ` · EXP confidence ${exp.lastConf.toFixed(2)}` : "") + (meso.miss ? ` · mesos: ${meso.miss}` : "");
 }
@@ -193,7 +195,7 @@ function overlayHTML() {
   const st = !S.running ? `<span class="paused">PAUSED</span>` : status.kind === "ok" ? `<span class="ok">TRACKING</span>` : `<span class="wait">WAITING</span>`;
   const cell = (k, v, dim) => `<div class="c"><div class="k">${k}</div><div class="v${dim ? " dim" : ""}">${v}</div></div>`;
   return `
-  <div class="hd">◆ EXP TRACKER<span class="ver">${VERSION}</span><span class="sp"></span>
+  <div class="hd">◆ EXP TRACKER<span class="ver">v${VERSION}</span><span class="sp"></span>
     <button data-act="toggle" title="${S.running ? "Pause" : "Resume"}">${S.running ? "❚❚" : "▶"}</button>
     <button data-act="reset" title="Reset session">↻</button></div>
   <div class="bar"><span class="lvt">LV.</span><span class="tiles">${tiles}</span>
@@ -300,7 +302,7 @@ function drawPreview() {
 $("share").addEventListener("click", share);
 $("unshare").addEventListener("click", unshare);
 $("pip").addEventListener("click", () => popOut().catch(e => { $("diag").textContent = "Pop-out failed: " + e.message; }));
-document.querySelectorAll(".version").forEach(e => { e.textContent = VERSION; });
+document.querySelectorAll(".version").forEach(e => { e.textContent = "v" + VERSION; });
 $("level").addEventListener("input", e => { levelManual = parseInt(e.target.value, 10) || null; render(); });
 if (!navigator.mediaDevices?.getDisplayMedia) {
   $("share").disabled = true;

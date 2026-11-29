@@ -32,7 +32,8 @@ export class Tracker {
     this.last = null; this.req = null; this.totalGain = 0; this.totalPct = 0; this.levels = 0;
     this.hist = []; this.rejects = 0; this.virtual = false;
     this.mesoLast = null; this._mh = []; this._mrep = 0; this._gapPending = false;
-    this.mesoGain = 0; this.mesoNow = null; this.series = [];
+    this.mesoGain = 0; this.mesoNow = null; this.series = []; this._drop = null;
+    this.events = this.events || [];
   }
 
   _advance() { const t = now(); if (this.running) this.trainS += t - this._tick; this._tick = t; }
@@ -95,7 +96,10 @@ export class Tracker {
     this.mesoNow = value;
     if (!this.running) { this.mesoLast = value; this._mh = [value]; this._mrep = 0; return; }
     if (this.mesoLast == null) {
-      if (this._mh.length && value === this._mh[this._mh.length - 1]) { this.mesoLast = value; this._mh = [value]; this._mrep = 0; }
+      if (this._mh.length && value === this._mh[this._mh.length - 1]) {
+        this.mesoLast = value; this._mh = [value]; this._mrep = 0;
+        this.log(`starting balance ${value.toLocaleString()}`);
+      }
       else this._mh = [value];
       return;
     }
@@ -106,11 +110,29 @@ export class Tracker {
     if (this._mh.length < 3) return;
     const filt = [...this._mh].sort((a, b) => a - b)[1];
     const d = filt - this.mesoLast;
-    if (d === 0) return;
+    if (d === 0) { this._drop = null; return; }
     if (d < 0 && -d < Math.max(200, this.mesoLast * 0.01)) return;
-    if (d > 0 && d <= Math.max(10000, this.mesoLast * 0.02)) this.mesoGain += d;
-    else if (d > 0 && this._gapPending && String(filt).length - String(this.mesoLast).length <= 1) this.mesoGain += d;
+    // A big drop is usually a misread while the inventory opens or closes (digits half drawn).
+    // Accepting it would make the real balance count as a huge "pickup" afterwards, so a drop
+    // to under half the balance must hold steady for 3 seconds first.
+    if (d < 0 && filt < this.mesoLast * 0.5) {
+      const t = now();
+      if (!this._drop || this._drop.val !== filt) { this._drop = { val: filt, since: t }; return; }
+      if (t - this._drop.since < 3) return;
+    }
+    this._drop = null;
+    let how;
+    if (d > 0 && d <= Math.max(10000, this.mesoLast * 0.02)) { this.mesoGain += d; how = "counted"; }
+    else if (d > 0 && this._gapPending && String(filt).length - String(this.mesoLast).length <= 1) { this.mesoGain += d; how = "counted (inventory was closed)"; }
+    else how = d < 0 ? "spent - not counted" : "jump too big - not counted";
+    this.log(`${this.mesoLast.toLocaleString()} → ${filt.toLocaleString()}: ${how}`);
     this._gapPending = false; this.mesoLast = filt; this._record();
+  }
+
+  log(msg) {
+    const t = new Date().toLocaleTimeString();
+    this.events.unshift(`${t}  ${msg}`);
+    this.events.length = Math.min(this.events.length, 30);
   }
 
   noteMesoGap() { this._gapPending = true; }

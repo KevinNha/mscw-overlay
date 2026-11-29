@@ -1,8 +1,8 @@
 name: Build tracker
 
 on:
-  push:
-    branches: [main]
+  # desktop apps build only for a release or when started by hand (Actions -> Build tracker -> Run workflow);
+  # pushes to main only redeploy the browser version (pages.yml)
   release:
     types: [published]     # publishing a release on GitHub builds both apps and attaches them to it
   workflow_dispatch:
