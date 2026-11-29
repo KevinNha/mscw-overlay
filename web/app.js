@@ -1,8 +1,10 @@
 // Browser version: capture the game window with screen sharing, read EXP and mesos, show the overlay
 // in the page and in an always-on-top picture-in-picture window.
 
-import { ExpReader, MesoReader } from "./readers.js";
-import { Tracker, levelFromExp, expNeeded } from "./tracker.js";
+import { ExpReader, MesoReader } from "./readers.js?v38";
+import { Tracker, levelFromExp, expNeeded } from "./tracker.js?v38";
+
+const VERSION = "v38";   // bump with every change (also in index.html and readers.js)
 
 const POLL_MS = 350;
 const $ = id => document.getElementById(id);
@@ -191,7 +193,7 @@ function overlayHTML() {
   const st = !S.running ? `<span class="paused">PAUSED</span>` : status.kind === "ok" ? `<span class="ok">TRACKING</span>` : `<span class="wait">WAITING</span>`;
   const cell = (k, v, dim) => `<div class="c"><div class="k">${k}</div><div class="v${dim ? " dim" : ""}">${v}</div></div>`;
   return `
-  <div class="hd">◆ EXP TRACKER<span class="sp"></span>
+  <div class="hd">◆ EXP TRACKER<span class="ver">${VERSION}</span><span class="sp"></span>
     <button data-act="toggle" title="${S.running ? "Pause" : "Resume"}">${S.running ? "❚❚" : "▶"}</button>
     <button data-act="reset" title="Reset session">↻</button></div>
   <div class="bar"><span class="lvt">LV.</span><span class="tiles">${tiles}</span>
@@ -240,7 +242,7 @@ async function popOut() {
     if (pipWin && !pipWin.closed) { pipWin.focus(); return; }
     pipWin = await documentPictureInPicture.requestWindow({ width: 440, height: 214 });
     const link = pipWin.document.createElement("link");
-    link.rel = "stylesheet"; link.href = new URL("style.css", location.href).href;
+    link.rel = "stylesheet"; link.href = new URL("style.css?" + VERSION, location.href).href;
     pipWin.document.head.append(link);
     pipWin.document.title = "MSCW Tracker";
     pipWin.document.body.className = "pip";
@@ -298,6 +300,7 @@ function drawPreview() {
 $("share").addEventListener("click", share);
 $("unshare").addEventListener("click", unshare);
 $("pip").addEventListener("click", () => popOut().catch(e => { $("diag").textContent = "Pop-out failed: " + e.message; }));
+document.querySelectorAll(".version").forEach(e => { e.textContent = VERSION; });
 $("level").addEventListener("input", e => { levelManual = parseInt(e.target.value, 10) || null; render(); });
 if (!navigator.mediaDevices?.getDisplayMedia) {
   $("share").disabled = true;
