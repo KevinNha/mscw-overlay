@@ -78,6 +78,16 @@ def _suffix_num(s):
     return ROMAN.get(tok, 0)
 
 
+def _numbers(s):
+    """All map numbers in a name: 'Line 2 <Area 3>' -> (2, 3); 'Beach II' -> (2,); used to tell
+    near-identical maps apart, since fuzzy text matching sees them as almost the same."""
+    nums = [int(x) for x in re.findall(r"\d+", s)]
+    r = _suffix_num(s)
+    if r and not re.search(r"\d\s*$", re.sub(r"\s*\((town|hidden street)\)\s*$", "", s.strip(), flags=re.I)):
+        nums.append(r)
+    return tuple(nums)
+
+
 def match_minimap(variants):
     """Match OCR'd minimap lines [street, map] against MeowDB's list.
     The street line reads reliably, so it narrows the list; the map line then only has to be close."""
@@ -95,7 +105,7 @@ def match_minimap(variants):
             ss = difflib.SequenceMatcher(None, (m.get("street") or "").lower(), street).ratio() if street else 0.5
             score = ns * 0.65 + ss * 0.35
             # "Beach I" vs "Beach II" differ by one letter: compare the map number exactly
-            score += 0.15 if _suffix_num(m["name"]) == _suffix_num(lines[-1]) else -0.15
+            score += 0.15 if _numbers(m["name"]) == _numbers(lines[-1]) else -0.15
             if ss >= 0.75 and score > best_score:
                 best, best_score = m, score
             # fallback when MeowDB groups the map under a different street name:
@@ -103,7 +113,7 @@ def match_minimap(variants):
             full = difflib.SequenceMatcher(None, _norm((m.get("street") or "") + " " + m["name"]),
                                            " ".join(lines).lower()).ratio()
             full2 = difflib.SequenceMatcher(None, _norm(m["name"]), " ".join(lines).lower()).ratio()
-            fs = max(full, full2) + (0.1 if _suffix_num(m["name"]) == _suffix_num(lines[-1]) else -0.1)
+            fs = max(full, full2) + (0.1 if _numbers(m["name"]) == _numbers(lines[-1]) else -0.1)
             if fs >= 0.85 and fs > best_score:
                 best, best_score = m, fs
     if best and best_score >= 0.6:
@@ -116,7 +126,8 @@ def resolve_map(ocr_name, variants=None):
     saved = meowdb.load_assignments()
     if ocr_name in saved:
         return saved[ocr_name]["id"], saved[ocr_name]["name"]
-    best = max(saved.items(), key=lambda kv: difflib.SequenceMatcher(None, kv[0], ocr_name).ratio(), default=None)
+    same_nums = [(k, v) for k, v in saved.items() if _numbers(k) == _numbers(ocr_name)]
+    best = max(same_nums, key=lambda kv: difflib.SequenceMatcher(None, kv[0], ocr_name).ratio(), default=None)
     if best and difflib.SequenceMatcher(None, best[0], ocr_name).ratio() >= 0.75:
         return best[1]["id"], best[1]["name"]
     if variants:
@@ -162,6 +173,7 @@ def worker(tracker):
     known_level = None                       # last confirmed level; never goes back to "?"
     last_mesos, meso_streak = None, 0
     saved_levels = {}
+    shown = None
     off = None
     map_key, map_votes = None, Counter()
 
@@ -192,6 +204,30 @@ def worker(tracker):
             set_state(status=f"Capture error: {e}", status_kind="warn")
             img = None
 
+        # mesos: every round, independent of the EXP reading (EXP changes constantly while hunting)
+        if img is not None:
+            try:
+                ms = info.read_mesos(img)               # every round (fast when unchanged)
+                meso_streak = meso_streak + 1 if (ms is not None and ms == last_mesos) else 1
+                last_mesos = ms
+                if ms is not None:
+                    prev_ms = tracker.meso_last
+                    # a misread usually adds/drops a digit; a real pickup or sale keeps the digit count
+                    # close, so only a change in digit count needs an extra confirmation
+                    odd = prev_ms is not None and abs(len(str(ms)) - len(str(prev_ms))) >= 1 and \
+                        abs(ms - prev_ms) > max(5000, prev_ms * 0.5)
+                    # ordinary increases (pickups while looting) count straight away; the value changes
+                    # every round while you loot, so waiting for a repeat would never catch up.
+                    # Drops and odd jumps still need repeats (the tracker ignores flicker dips anyway).
+                    plain_gain = prev_ms is not None and 0 < ms - prev_ms <= 5000 and \
+                        len(str(ms)) == len(str(prev_ms))
+                    need = 1 if plain_gain else (3 if odd else 2)
+                    if meso_streak >= need:
+                        with TLOCK:
+                            tracker.feed_mesos(ms)
+            except Exception:
+                traceback.print_exc()
+
         if r and r == prev:                    # two identical reads in a row
             fails = 0
             polls += 1
@@ -216,18 +252,6 @@ def worker(tracker):
                     if name:
                         vote(name_votes, name)
                     vote(job_votes, job)
-                ms = info.read_mesos(img)               # every round (fast when unchanged)
-                meso_streak = meso_streak + 1 if (ms is not None and ms == last_mesos) else 1
-                last_mesos = ms
-                if ms is not None:
-                    prev_ms = tracker.meso_last
-                    # a misread usually adds/drops a digit; a real pickup or sale keeps the digit count
-                    # close, so only a change in digit count needs an extra confirmation
-                    odd = prev_ms is not None and abs(len(str(ms)) - len(str(prev_ms))) >= 1 and \
-                        abs(ms - prev_ms) > max(5000, prev_ms * 0.5)
-                    if meso_streak >= (3 if odd else 2):
-                        with TLOCK:
-                            tracker.feed_mesos(ms)
                 if polls % 12 == 1:
                     t = info.read_map(img)
                     if t:
@@ -263,6 +287,7 @@ def worker(tracker):
                 saved_levels[cname] = level
             stats = _stats(tracker)
             stats["exp"], stats["pct"] = r
+            shown = r
             set_state(status="Tracking" if tracker.running else "Stopped", status_kind="ok",
                       stats=stats,
                       char={"name": name_votes.most_common(1)[0][0]
@@ -275,6 +300,12 @@ def worker(tracker):
                 exp.anchor = None
                 set_state(status="Can't read the EXP bar — is it covered?", status_kind="warn",
                           stats=_stats(tracker))
+        elif shown and STATE.get("status_kind") == "ok":
+            # EXP mid-change this round: still refresh mesos / timers on screen
+            st = _stats(tracker)
+            st["exp"], st["pct"] = shown
+            with LOCK:
+                STATE["stats"] = st
         prev = r
         time.sleep(POLL_SECONDS)
 

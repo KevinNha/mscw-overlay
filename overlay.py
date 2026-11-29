@@ -226,24 +226,26 @@ class Overlay:
         win = st.get("window_min")
         nxt = f"TO LV. {ch['level'] + 1}" if ch.get("level") else "NEXT LEVEL"
         rows = [
-            [(f"EXP/H · {win}M" if win else "EXP/H", fmt_num(st.get("exp_hr")), C["value"]),
+            [(f"EXP/H \u00b7 {win}M" if win else "EXP/H", fmt_num(st.get("exp_hr")), C["value"]),
+             ("%/H", f"{st['pct_hr']:.2f}%" if st.get("pct_hr") is not None else "-", C["value"]),
              (nxt, fmt_ttl(st.get("ttl")), C["value"]),
-             ("TIME TRAINING", fmt_hms(st.get("train_s")), C["value"])],
-            [("MESOS/H", fmt_num(st.get("meso_hr")) if has_meso else "open inventory", C["meso"]),
+             ("TIME", fmt_hms(st.get("train_s")), C["value"])],
+            [("MESOS/H", fmt_num(st.get("meso_hr")) if has_meso else "open inv.", C["meso"]),
+             ("SESSION MESOS", fmt_num(st.get("meso_gain"), sign=True) if has_meso else "-", C["meso"]),
              ("SESSION EXP", fmt_num(st.get("gain"), sign=True), C["value"]),
-             ("SESSION MESOS", fmt_num(st.get("meso_gain"), sign=True) if has_meso else "-", C["meso"])],
+             ("LAST 5 MIN", fmt_num(st.get("last5"), sign=True), C["value"])],
         ]
-        cw = (W_UI - 20) / 3
+        cw = (W_UI - 20) / 4
         for r, row in enumerate(rows):
             y = 118 + r * 47
             for i, (lbl, val, col) in enumerate(row):
                 cx = 10 + cw * i
                 if i:
                     cv.create_line(cx, y, cx, y + 36, fill=C["divider"])
-                cv.create_text(cx + 10, y + 6, text=lbl, anchor="w", fill=C["label"], font=(FONT, 7, "bold"))
-                small = val in ("open inventory",)
-                cv.create_text(cx + 10, y + 25, text=val, anchor="w", fill=col,
-                               font=(FONT, 10 if small else 14, "bold"))
+                cv.create_text(cx + 8, y + 6, text=lbl, anchor="w", fill=C["label"], font=(FONT, 7, "bold"))
+                small = val in ("open inv.",)
+                cv.create_text(cx + 8, y + 25, text=val, anchor="w", fill=col,
+                               font=(FONT, 9 if small else 13, "bold"))
 
     def draw_drops(self, info, has_map):
         cv = self.cv

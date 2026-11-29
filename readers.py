@@ -393,6 +393,7 @@ class ExpReader:
             band_l = crop.crop((max(0, l0 - th * 8), by0, l0, by1))
             t_num, s1 = gm.read(band_l, x0=max(0, label_right))
             t_pct, s2 = gm.read(crop.crop((l1 + 1, by0, r0, by1)))
+            t_num = (t_num or "").replace(".", "").replace(",", "")   # thousands separators (12,647)
             if t_num and s1 > 0.6 and re.fullmatch(r"\d+", t_num):
                 num = int(t_num)
             if t_pct and s2 > 0.6:
@@ -850,7 +851,7 @@ class InfoReader:
             self._meso_box = None
         # full search, at most every couple of seconds while the inventory is closed
         now = time.time()
-        if now - getattr(self, "_meso_search_t", 0) < 2.0:
+        if now - getattr(self, "_meso_search_t", 0) < 1.0:
             return None
         self._meso_search_t = now
         return self._find_mesos(img)
