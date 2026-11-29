@@ -188,10 +188,17 @@ class GlyphMatcher {
   read(fr, x0 = 0) {                                 // -> [text, worstScore]
     let W = fr.w, H = fr.h;
     let gray = this.dark ? grayDark(fr) : grayMin(fr);
-    const thr = this.dark ? 110 : 130;
+    let thr = this.dark ? 110 : 130;
+    if (this.dark) {
+      // scaled-up windows (e.g. Retina Macs) draw the meso digits with grey, anti-aliased edges:
+      // lower the ink threshold so those strokes stay connected
+      let mx = 0;
+      for (let i = 0; i < gray.length; i++) if (gray[i] > mx) mx = gray[i];
+      thr = Math.min(110, Math.max(35, mx * 0.25));
+    }
     if (this.dark) {                                 // trim to the rows that have ink
       let r0 = -1, r1 = -1;
-      for (let y = 0; y < H; y++) { for (let x = 0; x < W; x++) if (gray[y * W + x] > 110) { if (r0 < 0) r0 = y; r1 = y; break; } }
+      for (let y = 0; y < H; y++) { for (let x = 0; x < W; x++) if (gray[y * W + x] > thr) { if (r0 < 0) r0 = y; r1 = y; break; } }
       if (r0 < 0) return [null, 0];
       gray = gray.slice(r0 * W, (r1 + 1) * W); H = r1 - r0 + 1;
     }
@@ -372,7 +379,7 @@ export class MesoReader {
 
   readField(field) {
     const [t, s] = mesoGlyphs().read(field);
-    if (t && s > 0.75 && /^\d{1,3}(,\d{3})*$/.test(t)) return parseInt(t.replace(/,/g, ""), 10);
+    if (t && s > 0.65 && /^\d{1,3}(,\d{3})*$/.test(t)) return parseInt(t.replace(/,/g, ""), 10);
     return null;
   }
 
