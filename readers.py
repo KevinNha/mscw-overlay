@@ -88,7 +88,47 @@ def _find_rect_mac():
             x, y, bw, bh = int(b["X"]), int(b["Y"]), int(b["Width"]), int(b["Height"])
             rects.append((x, y, x + bw, y + bh))
             _MAC_WIN[(x, y, x + bw, y + bh)] = w.get("kCGWindowNumber")
-    return rects
+            _MAC_INFO[w.get("kCGWindowNumber")] = (w.get("kCGWindowOwnerName"), w.get("kCGWindowName"))
+    return _mac_pick(rects)
+
+
+_MAC_INFO = {}
+_MAC_PICK = {"key": None, "rects": []}
+
+
+def mac_log(msg):
+    try:
+        d = os.path.join(os.path.expanduser("~"), ".mscw-tracker")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "overlay-mac.log"), "a", encoding="utf-8") as f:
+            f.write(time.strftime("%H:%M:%S ") + msg + "\n")
+    except Exception:
+        pass
+
+
+def _mac_pick(rects):
+    """Some Mac game wrappers add an extra, empty window with the same name while the game is focused.
+    Keep only windows whose capture actually has a picture in it (checked once per set of windows)."""
+    if len(rects) < 2:
+        return rects
+    key = tuple(sorted(_MAC_WIN.get(r) or 0 for r in rects))
+    if key == _MAC_PICK["key"]:
+        return _MAC_PICK["rects"]
+    good = []
+    for r in rects:
+        wid = _MAC_WIN.get(r)
+        sd = -1.0
+        try:
+            img = _grab_mac_window(wid)
+            if img is not None:
+                sd = float(np.asarray(img.resize((160, 90)).convert("L"), dtype=np.float32).std())
+        except Exception:
+            pass
+        mac_log(f"window {wid} {_MAC_INFO.get(wid)} rect={r} contrast={sd:.1f}")
+        if sd > 8:
+            good.append(r)
+    _MAC_PICK["key"], _MAC_PICK["rects"] = key, good or rects
+    return _MAC_PICK["rects"]
 
 
 _MAC_ACCESS = {"asked": False}

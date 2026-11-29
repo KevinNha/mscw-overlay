@@ -11,6 +11,8 @@ import json
 import os
 import re
 import sys
+
+import numpy as np
 import threading
 import time
 import traceback
@@ -259,7 +261,22 @@ class SlowReads:
 SLOW = SlowReads()
 
 
+def _mac_no_app_nap():
+    """Stop macOS from throttling us (App Nap) while the game, not the tracker, is the active app."""
+    if sys.platform != "darwin":
+        return
+    try:
+        from Foundation import NSProcessInfo
+        # NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical
+        tok = NSProcessInfo.processInfo().beginActivityWithOptions_reason_(0x00FFFFFF & ~(1 << 20) | 0xFF00000000,
+                                                                           "Reading the game screen")
+        globals()["_NAP_TOKEN"] = tok                  # keep it alive for the whole run
+    except Exception as e:
+        readers.mac_log(f"couldn't disable App Nap: {e!r}")
+
+
 def worker(tracker):
+    _mac_no_app_nap()
     try:
         ocr = readers.make_backend()
     except Exception as e:
@@ -391,6 +408,14 @@ def worker(tracker):
             fails += 1
             if fails >= 5:
                 exp.anchor = None
+                if sys.platform == "darwin" and time.time() - globals().get("_MAC_FAIL_LOG", 0) > 20:
+                    globals()["_MAC_FAIL_LOG"] = time.time()
+                    try:
+                        a = np.asarray(img.convert("L").resize((160, 90)), dtype=np.float32)
+                        readers.mac_log(f"can't read EXP: rect={rect} image={img.size} window_only="
+                                        f"{readers.WINDOW_ONLY[0]} brightness={a.mean():.0f} contrast={a.std():.0f}")
+                    except Exception as e:
+                        readers.mac_log(f"can't read EXP: {e!r}")
                 set_state(status="Can't read the EXP bar — is it covered?", status_kind="warn",
                           stats=_stats(tracker))
         elif shown and STATE.get("status_kind") == "ok":
