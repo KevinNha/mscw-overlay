@@ -90,6 +90,9 @@ class Overlay:
         self.cv.pack()
         x, y = self._load_pos()
         root.geometry(f"{W_UI}x{H_UI}+{x}+{y}")
+        if IS_MAC:
+            root.update_idletasks()
+            self._mac_float()
         if self.show_drops:
             self._resize(self._drops_height(None))
 
@@ -325,7 +328,25 @@ class Overlay:
                 line = line[:-6].rstrip() + "\u2026"
             y += 34
 
+    def _mac_float(self):
+        """macOS ignores Tk's -topmost once another app (the game) is in front. Raise our window to the
+        floating level, keep it visible when we're not the active app, and show it on every Space and
+        over full-screen windows."""
+        try:
+            from AppKit import NSApp
+            for w in NSApp().windows():
+                w.setLevel_(25)                         # NSStatusWindowLevel: above normal app windows
+                w.setHidesOnDeactivate_(False)
+                w.setCollectionBehavior_((1 << 0) | (1 << 4) | (1 << 8))   # all Spaces, stationary, full-screen aux
+                w.orderFrontRegardless()
+        except Exception as e:
+            print("overlay: can't float window:", e)
+
     def tick(self, once=False):
+        if IS_MAC and not once:
+            self._mac_ticks = getattr(self, "_mac_ticks", 0) + 1
+            if self._mac_ticks % 10 == 1:              # re-assert every few seconds (Spaces / full screen)
+                self._mac_float()
         try:
             rx, ry = self.root.winfo_rootx(), self.root.winfo_rooty()
             self.report_rect((rx, ry, rx + W_UI, ry + self.height))   # so captures can skip us

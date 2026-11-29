@@ -299,7 +299,7 @@ def worker(tracker):
         try:
             img = readers.grab(rect)
             ov = OVERLAY_RECT[0]
-            if ov:                                   # never read our own overlay's numbers
+            if ov and not readers.WINDOW_ONLY[0]:    # never read our own overlay's numbers
                 from PIL import ImageDraw
                 ImageDraw.Draw(img).rectangle((ov[0] - rect[0] - 4, ov[1] - rect[1] - 4,
                                                ov[2] - rect[0] + 4, ov[3] - rect[1] + 4), fill=(0, 0, 0))

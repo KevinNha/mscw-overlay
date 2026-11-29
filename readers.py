@@ -10,6 +10,7 @@ import sys
 import re
 import threading
 import time
+import traceback
 from collections import deque
 
 import numpy as np
@@ -78,6 +79,7 @@ def _find_rect_mac():
     wins = CGWindowListCopyWindowInfo(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID) or []
     rects = []
+    _MAC_WIN.clear()
     for w in wins:
         if w.get("kCGWindowLayer", 0) != 0:
             continue
@@ -85,7 +87,29 @@ def _find_rect_mac():
             b = w["kCGWindowBounds"]
             x, y, bw, bh = int(b["X"]), int(b["Y"]), int(b["Width"]), int(b["Height"])
             rects.append((x, y, x + bw, y + bh))
+            _MAC_WIN[(x, y, x + bw, y + bh)] = w.get("kCGWindowNumber")
     return rects
+
+
+_MAC_WIN = {}          # window rect -> macOS window number, for capturing just the game window
+WINDOW_ONLY = [False]  # True when the last grab captured only the game window (our overlay can't be in it)
+
+
+def _grab_mac_window(wid):
+    """The game window alone, at full Retina resolution (Pillow's grab scales down to half and blurs the text)."""
+    from Quartz import (CGWindowListCreateImage, CGRectNull, kCGWindowListOptionIncludingWindow,
+                        kCGWindowImageBoundsIgnoreFraming, kCGWindowImageBestResolution,
+                        CGImageGetWidth, CGImageGetHeight, CGImageGetBytesPerRow,
+                        CGImageGetDataProvider, CGDataProviderCopyData)
+    cg = CGWindowListCreateImage(CGRectNull, kCGWindowListOptionIncludingWindow, wid,
+                                 kCGWindowImageBoundsIgnoreFraming | kCGWindowImageBestResolution)
+    if cg is None:
+        return None
+    w, h, bpr = CGImageGetWidth(cg), CGImageGetHeight(cg), CGImageGetBytesPerRow(cg)
+    if w < 200 or h < 200:
+        return None
+    data = bytes(CGDataProviderCopyData(CGImageGetDataProvider(cg)))
+    return Image.frombuffer("RGBA", (w, h), data, "raw", "BGRA", bpr, 1).convert("RGB")
 
 
 def find_game_client_rect():
@@ -112,8 +136,17 @@ def offscreen(rect):
 
 
 def grab(rect):
+    WINDOW_ONLY[0] = False
     if IS_WIN:
         return ImageGrab.grab(bbox=rect, all_screens=True)
+    if IS_MAC and _MAC_WIN.get(tuple(rect)):
+        try:
+            img = _grab_mac_window(_MAC_WIN[tuple(rect)])
+            if img is not None:
+                WINDOW_ONLY[0] = True
+                return img
+        except Exception:
+            traceback.print_exc()
     return ImageGrab.grab(bbox=rect)
 
 
