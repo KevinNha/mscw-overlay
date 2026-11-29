@@ -353,6 +353,7 @@ class ExpReader:
         # same pixels as last time -> same numbers, no OCR needed
         sig = crop.resize((48, 8)).convert("L").tobytes()
         if getattr(self, "_sig", None) is not None and self._sig[0] == anchor and self._sig[1] == sig:
+            self.last_conf = self._sig[3] if len(self._sig) > 3 else 0.0
             return self._sig[2]
         br = self._green_brackets(crop)
         if not br:
@@ -386,6 +387,7 @@ class ExpReader:
         if not digits:
             return None
         num = pct = None
+        conf = 0.0
         gm = glyphs()
         if gm:
             # template reader on the raw (unscaled) pixels
@@ -396,13 +398,17 @@ class ExpReader:
             t_num = (t_num or "").replace(".", "").replace(",", "")   # thousands separators (12,647)
             if t_num and s1 > 0.6 and re.fullmatch(r"\d+", t_num):
                 num = int(t_num)
+                conf = s1
             if t_pct and s2 > 0.6:
                 m = re.fullmatch(r"(\d{1,2})\.(\d{2})%", t_pct)
                 if m:
                     pct = float(f"{m.group(1)}.{m.group(2)}")
+                    conf = min(conf, s2) if num is not None else 0.0
         if num is None:
+            conf = 0.0                                 # OCR fallback: not trusted on a single read
             num = self._ocr_field(bl, digits[0][0], digits[-1][1], valid=_parse_int)
         if pct is None:
+            conf = 0.0
             mid = crop.crop((l1 + 1, y0, r0, y1))
             bm = binarize(mid)
             fm = split_fields(bm, keep_all=True)
@@ -413,7 +419,8 @@ class ExpReader:
             return None
         if pct >= 100:
             return None
-        self._sig = (anchor, sig, (num, pct))
+        self.last_conf = conf
+        self._sig = (anchor, sig, (num, pct), conf)
         return num, pct
 
     def read_level(self, win_img):
@@ -706,6 +713,17 @@ def _clean(t):
     return re.sub(r"\s+", " ", t).strip()
 
 
+def _strip_junk(t):
+    """Remove stray 1-2 character bits at the ends of an OCR line ('x Victoria Road' -> 'Victoria Road'),
+    keeping short tokens that carry numbers ('3>', 'II')."""
+    toks = t.split()
+    while toks and len(toks[0]) <= 2 and not re.search(r"\d", toks[0]) and toks[0] not in ("I", "II"):
+        toks.pop(0)
+    while toks and len(toks[-1]) <= 1 and not re.search(r"[\dIVX]", toks[-1]):
+        toks.pop()
+    return " ".join(toks)
+
+
 def looks_like_map_name(t):
     """True for clean English ('East Entrance to Mushroom Town') or clean Hangul names; False for OCR junk."""
     if not t:
@@ -811,6 +829,10 @@ class InfoReader:
         icon_cols = np.nonzero(dark[: int(body.width * 0.6)] > 0.45)[0]
         if icon_cols.size:
             body = body.crop((int(icon_cols[-1]) + 4, 0, body.width, body.height))
+        msig = body.resize((48, 10)).convert("L").tobytes() if body.width > 10 and body.height > 10 else None
+        if msig and getattr(self, "_map_sig", None) and self._map_sig[0] == msig:
+            self.map_variants = self._map_sig[1]
+            return self._map_sig[2]
         self.map_variants = []
         if body.width > 10 and body.height > 10:
             for h, thr in ((96, 190), (72, 190), (96, 215)):
@@ -820,11 +842,14 @@ class InfoReader:
                 b = Image.fromarray(np.where(mask, 0, 255).astype("uint8"))
                 pad = Image.new("L", (b.width + 40, b.height + 40), 255)
                 pad.paste(b, (20, 20))
-                lines = [_clean(x) for x in self.ocr.text(pad, self.lang, 6).splitlines() if _clean(x)]
-                if lines:
+                lines = [_strip_junk(_clean(x)) for x in self.ocr.text(pad, self.lang, 6).splitlines()]
+                # drop junk lines (e.g. the mouse cursor over the minimap); need street + map
+                lines = [l for l in lines if len(re.findall(r"[A-Za-z가-힣]", l)) >= 3]
+                if len(lines) >= 2:
                     self.map_variants.append(lines[:2])
             if self.map_variants:
                 cands.append(" | ".join(self.map_variants[0]))
+                self._map_sig = (msig, self.map_variants, cands[0])
         # collapsed minimap: name sits in the title bar, left of the buttons
         title = img.crop((max(0, int(x0 - bw * 5.0)), y0 - 2, int(x0 - bw * 0.9), y1 + 3))
         if title.width > 10:
@@ -874,36 +899,32 @@ class InfoReader:
             w, h = x1 - x0 + 1, y1 - y0 + 1
             if not (3 <= h <= 30 and 0.6 <= w / h <= 1.6):
                 continue
-            cy = (y0 + y1) // 2
-            seg = white[cy, x1 + 1: min(white.shape[1], x1 + 1 + h * 40)]
-            starts = np.nonzero(seg[: h * 2])[0]
-            if not starts.size:
+            # full-resolution strip to the right of the coin, same rows as the coin
+            fy0, fy1 = y0 * 2, y1 * 2 + 2
+            sx0 = (x1 + 1) * 2
+            strip = np.asarray(img.crop((sx0, fy0, min(W, sx0 + h * 2 * 40), fy1)).convert("RGB"), dtype=np.int16)
+            if strip.shape[1] < h * 10:
                 continue
-            st = int(starts[0])
-            # white run (allowing dark digit pixels) until a long non-white stretch
-            run, gap = st, 0
-            for i in range(st, seg.size):
-                if seg[i]:
-                    run, gap = i, 0
-                else:
-                    gap += 1
-                    if gap > h * 1.5:
-                        break
-            if run - st < h * 5 or seg[st:run].mean() < 0.55:
+            wfrac = (strip.min(axis=2) > 225).mean(axis=0)   # digits never fill a column, the label area has no white
+            # the box starts where a long stretch of white begins (skips the coin's own highlight)
+            st = next((i for i in range(0, min(h * 6, wfrac.size - h * 2))
+                       if (wfrac[i:i + h * 2] > 0.6).all()), None)
+            if st is None:
                 continue
-            fx0, fx1 = (x1 + 1 + st) * 2, (x1 + 1 + run) * 2
-            field = img.crop((fx0 + 2, y0 * 2, fx1 - 1, y1 * 2 + 2))
-            # stop where the white box ends (the "MESOS" label area beyond it isn't white)
-            fa = np.asarray(field.convert("RGB"), dtype=np.int16)
-            wcol = (fa.min(axis=2) > 232).mean(axis=0) > 0.15
-            for i in range(int(fa.shape[1] * 0.2), fa.shape[1] - 6):
-                if not wcol[i:i + 6].any():
-                    field = field.crop((0, 0, i, field.height))
+            end = st
+            for i in range(st, wfrac.size - 4):
+                if (wfrac[i:i + 4] < 0.05).all():           # 4 columns with no white: the box has ended
                     break
+                end = i
+            if end - st < h * 10:
+                continue
+            fx0 = sx0 + st + 2
+            field = img.crop((fx0, fy0, sx0 + end, fy1))
+            fx0 = fx0 - 2
             val = self._ocr_meso_field(field)
             if val is not None:
                 fx = fx0 + 2
-                self._meso_box = (fx, y0 * 2, fx + field.width, y1 * 2 + 2)
+                self._meso_box = (fx, fy0, fx + field.width, fy1)
                 self._meso_sig = (field.resize((40, 6)).convert("L").tobytes(), val)
                 return val
         return None

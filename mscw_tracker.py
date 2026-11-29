@@ -24,7 +24,7 @@ from tracker import Tracker, level_from_exp
 from web import INDEX_HTML
 
 PORT = 8765
-POLL_SECONDS = 0.6
+POLL_SECONDS = 0.35
 JOBS = ["Beginner", "Warrior", "Fighter", "Page", "Spearman", "Crusader", "White Knight", "Dragon Knight",
         "Magician", "Wizard", "Cleric", "Mage", "Priest", "Archer", "Hunter", "Crossbowman", "Ranger", "Sniper",
         "Rogue", "Assassin", "Bandit", "Hermit", "Chief Bandit"]
@@ -90,35 +90,49 @@ def _numbers(s):
 
 def match_minimap(variants):
     """Match OCR'd minimap lines [street, map] against MeowDB's list.
-    The street line reads reliably, so it narrows the list; the map line then only has to be close."""
+    The map line decides; the street line and the map numbers break ties. Doesn't rely on
+    MeowDB's street grouping (its headings may not match the minimap's street line)."""
     maps = _maps()
     if not maps or not variants:
         return None, None
-    best, best_score = None, 0.0
+    scored = []
     for lines in variants:
         if not re.search(r"[A-Za-z]{3}", " ".join(lines)):
             continue                                  # Korean client: can't match English names
-        street = lines[0].lower() if len(lines) > 1 else ""
+        if len(lines) < 2:
+            continue                                  # need both the street line and the map line
+        street = lines[0].lower()
         name = lines[-1].lower()
+        nums = _numbers(lines[-1])
         for m in maps:
             ns = difflib.SequenceMatcher(None, _norm(m["name"]), name).ratio()
-            ss = difflib.SequenceMatcher(None, (m.get("street") or "").lower(), street).ratio() if street else 0.5
-            score = ns * 0.65 + ss * 0.35
-            # "Beach I" vs "Beach II" differ by one letter: compare the map number exactly
-            score += 0.15 if _numbers(m["name"]) == _numbers(lines[-1]) else -0.15
-            if ss >= 0.75 and score > best_score:
-                best, best_score = m, score
-            # fallback when MeowDB groups the map under a different street name:
-            # compare "street + map" text as a whole (e.g. "Kerning City Subway Line 2 <Area 3>")
-            full = difflib.SequenceMatcher(None, _norm((m.get("street") or "") + " " + m["name"]),
-                                           " ".join(lines).lower()).ratio()
-            full2 = difflib.SequenceMatcher(None, _norm(m["name"]), " ".join(lines).lower()).ratio()
-            fs = max(full, full2) + (0.1 if _numbers(m["name"]) == _numbers(lines[-1]) else -0.1)
-            if fs >= 0.85 and fs > best_score:
-                best, best_score = m, fs
-    if best and best_score >= 0.6:
-        return best["id"], best["name"]
+            ms = (m.get("street") or "").lower()
+            ss = difflib.SequenceMatcher(None, ms, street).ratio() if (street and ms) else 0.0
+            same_nums = _numbers(m["name"]) == nums
+            score = ns + 0.25 * ss + (0.2 if same_nums else -0.3)
+            scored.append((score, ns, ss, same_nums, m))
+    if not scored:
+        return None, None
+    scored.sort(key=lambda x: -x[0])
+    best = scored[0]
+    _debug_map(variants, scored[:5])
+    score, ns, ss, same_nums, m = best
+    # the map name must read well, or the street must confirm a weaker name read
+    if same_nums and (ns >= 0.75 or (ns >= 0.45 and ss >= 0.75)):
+        return m["id"], m["name"]
     return None, None
+
+
+def _debug_map(variants, top):
+    """Write what was read and the closest MeowDB names, to help fix a wrong match."""
+    try:
+        with open(os.path.join(meowdb.data_dir(), "map_debug.txt"), "w", encoding="utf-8") as f:
+            f.write("minimap read: " + repr(variants) + "\n")
+            for score, ns, ss, same, m in top:
+                f.write(f"{score:.2f}  name={ns:.2f} street={ss:.2f} nums={'ok' if same else 'x'}  "
+                        f"{m.get('street')} / {m['name']} ({m['id']})\n")
+    except Exception:
+        pass
 
 
 def resolve_map(ocr_name, variants=None):
@@ -172,6 +186,7 @@ def worker(tracker):
     lv_votes, name_votes, job_votes = deque(maxlen=7), Counter(), Counter()
     known_level = None                       # last confirmed level; never goes back to "?"
     last_mesos, meso_streak = None, 0
+    last_meso_t, after_gap = 0.0, False
     saved_levels = {}
     shown = None
     off = None
@@ -208,27 +223,30 @@ def worker(tracker):
         if img is not None:
             try:
                 ms = info.read_mesos(img)               # every round (fast when unchanged)
+                now_t = time.time()
+                if ms is not None:
+                    if now_t - last_meso_t > 20:        # first reading after the inventory was closed a while
+                        after_gap = True
+                    last_meso_t = now_t
                 meso_streak = meso_streak + 1 if (ms is not None and ms == last_mesos) else 1
                 last_mesos = ms
                 if ms is not None:
                     prev_ms = tracker.meso_last
-                    # a misread usually adds/drops a digit; a real pickup or sale keeps the digit count
-                    # close, so only a change in digit count needs an extra confirmation
-                    odd = prev_ms is not None and abs(len(str(ms)) - len(str(prev_ms))) >= 1 and \
-                        abs(ms - prev_ms) > max(5000, prev_ms * 0.5)
-                    # ordinary increases (pickups while looting) count straight away; the value changes
-                    # every round while you loot, so waiting for a repeat would never catch up.
-                    # Drops and odd jumps still need repeats (the tracker ignores flicker dips anyway).
-                    plain_gain = prev_ms is not None and 0 < ms - prev_ms <= 5000 and \
-                        len(str(ms)) == len(str(prev_ms))
-                    need = 1 if plain_gain else (3 if odd else 2)
+                    if prev_ms is None:
+                        need = 2                      # starting balance: confirm it once
+                    elif 0 < ms - prev_ms <= max(10_000, prev_ms * 0.02) and len(str(ms)) == len(str(prev_ms)):
+                        need = 1                      # a pickup: count it right away
+                    else:
+                        need = 2                      # drops / big jumps (handled safely by the tracker)
                     if meso_streak >= need:
                         with TLOCK:
-                            tracker.feed_mesos(ms)
+                            tracker.feed_mesos(ms, after_gap=after_gap and prev_ms is not None)
+                        after_gap = False
             except Exception:
                 traceback.print_exc()
 
-        if r and r == prev:                    # two identical reads in a row
+        # accept a confident template read straight away; otherwise wait for a repeat
+        if r and (r == prev or getattr(exp, "last_conf", 0) >= 0.85):
             fails = 0
             polls += 1
             levels_before = tracker.levels
@@ -252,7 +270,7 @@ def worker(tracker):
                     if name:
                         vote(name_votes, name)
                     vote(job_votes, job)
-                if polls % 12 == 1:
+                if polls % 8 == 1:                          # cheap when the minimap hasn't changed
                     t = info.read_map(img)
                     if t:
                         if map_key is None or difflib.SequenceMatcher(None, map_key, t).ratio() < 0.6:

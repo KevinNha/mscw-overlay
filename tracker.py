@@ -132,7 +132,7 @@ class Tracker:
         return True
 
     # ---- mesos (from the inventory window, when it's open)
-    def feed_mesos(self, value):
+    def feed_mesos(self, value, after_gap=False):
         """Inventory meso readings. Gains count; spending doesn't count against you.
         A reading that dips and then comes back (an OCR flicker such as 1847 -> 1647 -> 1847)
         must not count the recovery as income, so after any drop, gains only count above the
@@ -152,9 +152,23 @@ class Tracker:
             if self._meso_drop_t is None:
                 self._meso_drop_t = now
         else:
+            jump = value - self.meso_last
+            if jump > max(10_000, self.meso_last * 0.02):
+                if after_gap and len(str(value)) - len(str(self.meso_last)) <= 1:
+                    # the inventory was closed for a while: this is what you picked up meanwhile
+                    self.meso_gain += value - max(self.meso_last, self.meso_peak)
+                    self.meso_last = self.meso_now = self.meso_peak = value
+                    self._meso_drop_t = None
+                    self._record()
+                    return
+                # with continuous readings, a jump this big is a corrected misread or a vendor sale:
+                # start counting from here rather than calling it income
+                self.meso_last = self.meso_now = self.meso_peak = value
+                self._meso_drop_t = None
+                return
             floor = max(self.meso_last, self.meso_peak)
             d = value - floor
-            if 0 < d < 5_000_000:
+            if d > 0:
                 self.meso_gain += d
             if value >= self.meso_peak:
                 self.meso_peak, self._meso_drop_t = value, None

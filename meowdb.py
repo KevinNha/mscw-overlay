@@ -58,7 +58,7 @@ def map_list():
     out, seen, street = [], set(), ""
     for m in token.finditer(page):
         if m.group("h") is not None:
-            street = re.sub(r"\s*\(\d+\)\s*$", "", _text(m.group("h")))
+            street = re.sub(r"\s*\(\s*\d+\s*\)\s*$", "", _text(m.group("h")))
             continue
         mid, name = m.group("id"), _text(m.group("a"))
         if not name or mid in seen:

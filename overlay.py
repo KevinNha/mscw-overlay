@@ -297,7 +297,7 @@ class Overlay:
         except Exception as e:                    # never let a drawing error kill the overlay
             print("overlay:", e)
         if not once:
-            self.root.after(700, self.tick)
+            self.root.after(400, self.tick)
 
     def run(self):
         self.root.mainloop()
