@@ -77,7 +77,7 @@ jobs:
           set -e
           test -f mscw_tracker.py || { echo "mscw_tracker.py must be in the repo root"; ls -R; exit 1; }
           pip install pillow pytesseract numpy pyobjc-framework-Quartz pyobjc-framework-Cocoa pyinstaller
-          pyinstaller --noconfirm --windowed --hidden-import glyph_templates --hidden-import glyph_templates_meso --hidden-import AppKit --hidden-import Quartz --name MSCWTracker --add-data "build_tess/tesseract:tesseract" mscw_tracker.py
+          pyinstaller --noconfirm --windowed --hidden-import glyph_templates --hidden-import glyph_templates_meso --hidden-import AppKit --hidden-import Quartz --hidden-import Foundation --name MSCWTracker --add-data "build_tess/tesseract:tesseract" mscw_tracker.py
           cd dist && ditto -c -k --keepParent MSCWTracker.app MSCWTracker-mac.zip
 
       - uses: actions/upload-artifact@v4

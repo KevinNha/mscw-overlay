@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MSCW Tracker – EXP & meso overlay for MapleStory Classic World</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1>MSCW Tracker</h1>
+    <p class="sub">EXP/h, %/h, time to level and mesos for MapleStory Classic World, read from your screen.
+      Runs entirely in this tab: nothing is installed and nothing is uploaded.</p>
+  </header>
+
+  <section id="setup" class="panel">
+    <ol class="steps">
+      <li>Open MapleStory (windowed works best).</li>
+      <li>Click <b>Share game window</b> and pick the <b>MapleStory</b> window in your browser's list.</li>
+      <li>Click <b>Pop out overlay</b> to get a small window that stays on top of the game.</li>
+    </ol>
+    <button id="share" class="big">Share game window</button>
+    <p class="note">Works best in Chrome or Edge. On a Mac, the browser needs Screen Recording permission
+      (System Settings → Privacy &amp; Security) the first time.</p>
+    <p id="err" class="err"></p>
+  </section>
+
+  <section id="live" class="panel hidden">
+    <div class="row">
+      <div id="overlay-home"><div id="overlay" class="ov"></div></div>
+      <div class="side">
+        <button id="pip" class="big">Pop out overlay</button>
+        <button id="unshare">Stop sharing</button>
+        <label class="lv">Level <input id="level" type="number" min="1" max="99" placeholder="auto"></label>
+        <p class="note small">The level is worked out from EXP ÷ %. Set it here if your EXP bar only shows the %.</p>
+        <p class="note small">Open your inventory now and then: mesos are read from it while it's open.</p>
+      </div>
+    </div>
+    <details>
+      <summary>What the tracker sees</summary>
+      <canvas id="preview" width="640" height="360"></canvas>
+      <p id="diag" class="note small"></p>
+    </details>
+  </section>
+
+  <footer>
+    Reads only what's on your screen; it doesn't touch game files or send input. Not affiliated with Nexon — use at your own risk.
+    · <a href="https://github.com/KevinNha/mscw-overlay">Source &amp; desktop apps</a>
+  </footer>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

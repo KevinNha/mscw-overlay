@@ -6,6 +6,11 @@ It shows your character name, job, level and map, the EXP bar, EXP/h, %/h, time 
 
 It only takes screenshots of the game window and reads them with OCR. It doesn't read game memory, inject anything, send input, or touch game files. The only website it contacts is MeowDB, for map drops, and those pages are cached for a week.
 
+## Browser version (nothing to install)
+Open https://kevinnha.github.io/mscw-overlay/ in Chrome or Edge, click **Share game window**, pick the
+MapleStory window, then **Pop out overlay** for a small always-on-top window. Everything runs in the tab and
+nothing is uploaded. It reads EXP and mesos; map, character name and MeowDB drops are desktop-only.
+
 ## Download
 Go to the Actions tab, open the latest "Build tracker" run, and download from Artifacts:
 - `MSCWTracker-windows` contains `MSCWTracker.exe`

@@ -112,6 +112,21 @@ def mac_log(msg):
         pass
 
 
+def mac_log_windows():
+    """Write every on-screen window (owner, title, layer, size) to the Mac log."""
+    try:
+        from Quartz import CGWindowListCopyWindowInfo, kCGNullWindowID, kCGWindowListOptionAll
+        for w in CGWindowListCopyWindowInfo(kCGWindowListOptionAll, kCGNullWindowID) or []:
+            b = w.get("kCGWindowBounds") or {}
+            if b.get("Width", 0) < 200 or b.get("Height", 0) < 150:
+                continue
+            mac_log(f"  window {w.get('kCGWindowNumber')} owner={w.get('kCGWindowOwnerName')!r} "
+                    f"title={w.get('kCGWindowName')!r} layer={w.get('kCGWindowLayer')} "
+                    f"onscreen={w.get('kCGWindowIsOnscreen')} size={int(b.get('Width', 0))}x{int(b.get('Height', 0))}")
+    except Exception as e:
+        mac_log(f"window list failed: {e!r}")
+
+
 def _mac_pick(rects):
     """Some Mac game wrappers add an extra, empty window with the same name while the game is focused.
     Keep only windows whose capture actually has a picture in it (checked once per set of windows)."""

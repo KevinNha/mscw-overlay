@@ -46,6 +46,8 @@ MAP_LIST = {"maps": None, "error": None}
 
 def set_state(**kw):
     with LOCK:
+        if sys.platform == "darwin" and "status" in kw and kw["status"] != STATE.get("status"):
+            readers.mac_log(f"status: {kw['status']}")       # Mac diagnostics: every status change
         STATE.update(kw)
 
 
@@ -310,6 +312,9 @@ def worker(tracker):
             continue
         rect = readers.find_game_client_rect()
         if not rect:
+            if readers.IS_MAC and time.time() - globals().get("_MAC_NF_LOG", 0) > 20:
+                globals()["_MAC_NF_LOG"] = time.time()
+                readers.mac_log_windows()
             set_state(status="MapleStory window not found" + (" (allow Screen Recording)" if readers.IS_MAC else ""),
                       status_kind="warn", stats=_stats(tracker))
             time.sleep(POLL_SECONDS)
