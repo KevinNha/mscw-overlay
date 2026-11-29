@@ -79,6 +79,12 @@ class Tracker:
 
     def stop(self):
         self._advance()
+        # count a pickup that was read the same way twice but not yet confirmed by the filter
+        if self.meso_last is not None and self._mh and self.meso_now == self._mh[-1] and self._mrep >= 1:
+            d = self.meso_now - self.meso_last
+            if 0 < d <= max(10_000, self.meso_last * 0.02):
+                self.meso_gain += d
+                self.meso_last = self.meso_now
         self.running = False
 
     # ---- EXP
@@ -165,7 +171,7 @@ class Tracker:
             self._mrep = 0
         else:
             self._mrep += 1
-            if self._mrep == 3:                       # steady for a few rounds: confirm it
+            if self._mrep == 1:                       # read the same twice in a row: confirm it
                 self._mh.append(value)
         self._mh = self._mh[-3:]
         if len(self._mh) < 3:

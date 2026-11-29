@@ -907,9 +907,9 @@ class InfoReader:
                 self.meso_miss = "meso box not where it was (moved/covered)"
                 self.last_meso_crop = field
             self._meso_box = None
-        # full search, at most every second while the inventory is closed
+        # full search, at most twice a second while the inventory is closed
         now = time.time()
-        if now - getattr(self, "_meso_search_t", 0) < 1.0:
+        if now - getattr(self, "_meso_search_t", 0) < 0.5:
             return None
         self._meso_search_t = now
         v = self._find_mesos(img)

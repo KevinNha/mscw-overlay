@@ -175,6 +175,90 @@ def vote(counter, value):
     return counter.most_common(1)[0][0] if counter else None
 
 
+class SlowReads:
+    """Level badge, name/job and minimap are read on their own thread, a few times a second at most.
+    These use Tesseract (slow, especially on Windows), and running them in the main loop made EXP and
+    meso updates wait ~2 s each round."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.lv_votes, self.name_votes, self.job_votes = deque(maxlen=7), Counter(), Counter()
+        self.latest = None
+        self.ev = threading.Event()
+
+    def start(self, exp, info):
+        self.exp, self.info = exp, info
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def offer(self, img, r, level_known):
+        self.latest = (img, r, level_known)
+        self.ev.set()
+
+    def _run(self):
+        t_lv = t_name = t_map = 0.0
+        name_fails = 0
+        map_key, map_votes = None, Counter()
+        while True:
+            self.ev.wait()
+            self.ev.clear()
+            img, r, level_known = self.latest
+            now = time.time()
+            try:
+                # LV badge: only needed when EXP can't give the level (e.g. % only on screen)
+                with self.lock:
+                    n_lv = len(self.lv_votes)
+                if now - t_lv > (60 if level_known or n_lv >= 5 else 3):
+                    t_lv = now
+                    lv = self.exp.read_level(img)
+                    with self.lock:
+                        if lv:
+                            self.lv_votes.append(lv)
+                    if debuglog.enabled():
+                        debuglog.log("level", lv, f"exp-table={level_from_exp(*r)}", "",
+                                     getattr(self.exp, "last_level_crop", None))
+                with self.lock:
+                    n_name = sum(self.name_votes.values())
+                wait = 120 if n_name >= 4 else (30 if name_fails >= 10 else 2)
+                if now - t_name > wait:
+                    t_name = now
+                    name, job = self.info.read_name_job(img)
+                    if job:
+                        m = difflib.get_close_matches(job, JOBS, n=1, cutoff=0.6)
+                        job = m[0] if m else None
+                    name_fails = 0 if name else name_fails + 1
+                    with self.lock:
+                        if name:
+                            vote(self.name_votes, name)
+                        vote(self.job_votes, job)
+                if now - t_map > 2.5:                 # cheap when the minimap hasn't changed
+                    t_map = now
+                    t = self.info.read_map(img)
+                    if t:
+                        if map_key is None or difflib.SequenceMatcher(None, map_key, t).ratio() < 0.6:
+                            map_votes.clear()            # looks like a different map
+                        map_key = vote(map_votes, t)
+                        with LOCK:
+                            cur = dict(STATE["map"])
+                        if cur.get("ocr") != map_key:
+                            mid, mname = resolve_map(map_key, getattr(self.info, "map_variants", None))
+                            if debuglog.enabled():
+                                debuglog.log("map", map_key, mname or "unknown",
+                                             repr(getattr(self.info, "map_variants", None)),
+                                             getattr(self.info, "last_map_crop", None))
+                            if mid or not cur.get("manual"):
+                                cur = {"ocr": map_key, "id": mid, "name": mname}
+                            else:
+                                cur["ocr"] = map_key
+                            cur["seen"] = None
+                            set_state(map=cur)
+            except Exception:
+                traceback.print_exc()
+            time.sleep(0.5)
+
+
+SLOW = SlowReads()
+
+
 def worker(tracker):
     try:
         ocr = readers.make_backend()
@@ -189,14 +273,13 @@ def worker(tracker):
         with LOCK:
             STATE["selfcheck"] = "Missing " + " and ".join(missing) + " templates: rebuild the app"
     prev, fails, polls = None, 0, 0
-    lv_votes, name_votes, job_votes = deque(maxlen=7), Counter(), Counter()
+    SLOW.start(exp, info)
     known_level = None                       # last confirmed level; never goes back to "?"
     last_mesos, meso_streak = None, 0
     last_meso_t, after_gap = 0.0, False
     saved_levels = {}
     shown = None
     off = None
-    map_key, map_votes = None, Counter()
 
     while True:
         while CTRL:
@@ -243,7 +326,8 @@ def worker(tracker):
                         tracker.feed_mesos(ms, after_gap=now_t - last_meso_t > 20)
                         if debuglog.enabled():
                             debuglog.log("meso", ms, f"balance={tracker.meso_last} session=+{tracker.meso_gain}",
-                                         f"recent={list(tracker._mh)} conf={getattr(info, 'last_meso_conf', 0):.2f}",
+                                         f"recent={list(tracker._mh)} conf={getattr(info, 'last_meso_conf', 0):.2f} "
+                                         f"{'RUNNING' if tracker.running else 'STOPPED'}",
                                          getattr(info, "last_meso_crop", None))
                     last_meso_t = now_t
             except Exception:
@@ -258,49 +342,14 @@ def worker(tracker):
                 tracker.feed(*r)
                 leveled = tracker.levels > levels_before
                 need = exp_needed(known_level) if (r[0] is None and known_level) else None
-            try:
-                if leveled:
-                    lv_votes.clear()
-                    if known_level:
-                        known_level += 1             # show the new level right away; badge read confirms it
-                if len(lv_votes) < 5 or polls % 50 == 0:
-                    lv = exp.read_level(img)
-                    if lv:
-                        lv_votes.append(lv)
-                    if debuglog.enabled():
-                        debuglog.log("level", lv, f"exp-table={level_from_exp(*r)}", "",
-                                     getattr(exp, "last_level_crop", None))
-                if sum(name_votes.values()) < 4 or polls % 200 == 0:
-                    name, job = info.read_name_job(img)
-                    if job:
-                        m = difflib.get_close_matches(job, JOBS, n=1, cutoff=0.6)
-                        job = m[0] if m else None
-                    if name:
-                        vote(name_votes, name)
-                    vote(job_votes, job)
-                if polls % 8 == 1:                          # cheap when the minimap hasn't changed
-                    t = info.read_map(img)
-                    if t:
-                        if map_key is None or difflib.SequenceMatcher(None, map_key, t).ratio() < 0.6:
-                            map_votes.clear()            # looks like a different map
-                        map_key = vote(map_votes, t)
-                        with LOCK:
-                            cur = dict(STATE["map"])
-                        if cur.get("ocr") != map_key:
-                            mid, mname = resolve_map(map_key, getattr(info, "map_variants", None))
-                            if debuglog.enabled():
-                                debuglog.log("map", map_key, mname or "unknown",
-                                             repr(getattr(info, "map_variants", None)),
-                                             getattr(info, "last_map_crop", None))
-                            if mid or not cur.get("manual"):
-                                cur = {"ocr": map_key, "id": mid, "name": mname}
-                            else:
-                                cur["ocr"] = map_key
-                            # only show the raw minimap text when it reads cleanly
-                            cur["seen"] = None
-                            set_state(map=cur)
-            except Exception:
-                traceback.print_exc()
+            if leveled:
+                with SLOW.lock:
+                    SLOW.lv_votes.clear()
+                if known_level:
+                    known_level += 1                 # show the new level right away; badge read confirms it
+            SLOW.offer(img, r, known_level is not None and r[0] is not None)
+            with SLOW.lock:                          # snapshot what the slow thread has read so far
+                name_votes, job_votes, lv_votes = Counter(SLOW.name_votes), Counter(SLOW.job_votes), list(SLOW.lv_votes)
             cname = name_votes.most_common(1)[0][0] if name_votes else None
             if known_level is None and cname:
                 known_level = load_level(cname)      # remembered from last time
@@ -392,7 +441,8 @@ def toggle_debug():
         STATE["debug"] = debuglog.folder() if debuglog.enabled() else None
 
 
-def control(cmd):
+def control(cmd, source="?"):
+    debuglog.log("control", cmd, f"from {source}", "", only_on_change=False)
     with TLOCK:
         getattr(TRACKER, cmd)()
         stats = TRACKER.stats()
@@ -468,7 +518,7 @@ class Handler(BaseHTTPRequestHandler):
         data = json.loads(self.rfile.read(n) or b"{}") if n else {}
         cmd = self.path.rsplit("/", 1)[-1]
         if cmd in ("start", "stop", "reset"):
-            control(cmd)
+            control(cmd, "dashboard")
             self._json({"ok": True})
         elif cmd == "recal":
             CTRL.append(cmd)

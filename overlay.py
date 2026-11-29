@@ -94,8 +94,8 @@ class Overlay:
             self._resize(self._drops_height(None))
 
         self.menu = tk.Menu(root, tearoff=0)
-        self.menu.add_command(label="Start / Stop", command=self._toggle)
-        self.menu.add_command(label="Reset session", command=lambda: self.action("reset"))
+        self.menu.add_command(label="Start / Stop", command=lambda: self._toggle("menu"))
+        self.menu.add_command(label="Reset session", command=lambda: self.action("reset", "menu"))
         self.menu.add_command(label="Open dashboard", command=self.open_dashboard)
         self.menu.add_separator()
         self.menu.add_command(label="Debug log: start / stop", command=self._toggle_debug)
@@ -104,7 +104,7 @@ class Overlay:
         self.menu.add_command(label="Quit", command=self._quit)
         self.cv.bind("<ButtonPress-1>", self._press)
         self.cv.bind("<B1-Motion>", self._drag)
-        self.cv.bind("<ButtonRelease-1>", lambda e: self._save_pos())
+        self.cv.bind("<ButtonRelease-1>", self._release)
         for btn in ("<Button-3>", "<Button-2>", "<Control-Button-1>"):
             self.cv.bind(btn, lambda e: self.menu.tk_popup(e.x_root, e.y_root))
         self.buttons = []
@@ -128,21 +128,37 @@ class Overlay:
             pass
 
     # ---- interaction
-    def _press(self, e):
+    def _hit(self, e):
         for x0, y0, x1, y1, fn in self.buttons:
             if x0 <= e.x <= x1 and y0 <= e.y <= y1:
-                fn()
-                self._dx = None
-                return
+                return fn
+        return None
+
+    def _press(self, e):
+        # buttons fire on release (see _release), so grabbing the title bar to drag can't hit them
+        self._pressed_btn = self._hit(e)
+        self._moved = False
         self._dx, self._dy = e.x_root - self.root.winfo_x(), e.y_root - self.root.winfo_y()
+
+    def _release(self, e):
+        btn = getattr(self, "_pressed_btn", None)
+        self._pressed_btn = None
+        if btn and not self._moved and self._hit(e) is btn:
+            btn()
+        else:
+            self._save_pos()
 
     def _drag(self, e):
         if getattr(self, "_dx", None) is not None:
-            self.root.geometry(f"+{e.x_root - self._dx}+{e.y_root - self._dy}")
+            nx, ny = e.x_root - self._dx, e.y_root - self._dy
+            if abs(nx - self.root.winfo_x()) + abs(ny - self.root.winfo_y()) > 3:
+                self._moved = True
+            if self._moved:
+                self.root.geometry(f"+{nx}+{ny}")
 
-    def _toggle(self):
+    def _toggle(self, source="overlay button"):
         st = self.get_state().get("stats") or {}
-        self.action("stop" if st.get("running", True) else "start")
+        self.action("stop" if st.get("running", True) else "start", source)
 
     def _toggle_drops(self):
         self.show_drops = not self.show_drops
@@ -198,7 +214,7 @@ class Overlay:
         if ch.get("job"):
             cv.create_text(cv.bbox(t)[2] + 8, 19, text=ch["job"], anchor="w", fill=C["sub"], font=(FONT, 9, "bold"))
         self._button(W_UI - 104, 18, "❚❚" if running else "▶", self._toggle, 10)
-        self._button(W_UI - 77, 18, "↻", lambda: self.action("reset"), 12)
+        self._button(W_UI - 77, 18, "↻", lambda: self.action("reset", "overlay button"), 12)
         self._button(W_UI - 50, 18, "↗", self.open_dashboard, 12)
         self._button(W_UI - 23, 18, "✕", self._quit, 10)
 
