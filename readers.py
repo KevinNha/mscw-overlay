@@ -551,9 +551,10 @@ class GlyphMatcher:
     taken from real screenshots (crisp and window-scaled). Faster and far more reliable
     than general OCR for this pixel font (7/1/2 and 8/3/9 mix-ups)."""
 
-    def __init__(self):
-        import base64, zlib
-        import glyph_templates as G
+    def __init__(self, module="glyph_templates", dark=False):
+        import base64, zlib, importlib
+        G = importlib.import_module(module)
+        self.dark = dark
         self.TH, self.TW = G.TH, G.TW
         raw = np.frombuffer(zlib.decompress(base64.b64decode(G.DATA)), dtype=np.uint8)
         T = raw.reshape(-1, G.TH * G.TW).astype(np.float32) / 255.0
@@ -608,7 +609,7 @@ class GlyphMatcher:
         best = {c: float(sc[self.labels == c].max()) for c in self.classes}
         top = sorted(best, key=best.get, reverse=True)
         cands = [k for k in top[:3] if best[top[0]] - best[k] < 0.04]
-        if len(cands) > 1:                                  # close call: compare stroke layout
+        if len(cands) > 1 and self.zones:                   # close call: compare stroke layout
             zv = self._zones(v)
             pick = min(cands, key=lambda k: float(np.abs(zv - self.zones[k]).sum()))
         else:
@@ -617,16 +618,25 @@ class GlyphMatcher:
 
     def read(self, img_rgb, x0=0):
         """Text of the glyphs in a band image (full text height). Returns (text, min_score) or (None, 0)."""
-        gray = np.asarray(img_rgb.convert("RGB"), dtype=np.int16).min(axis=2)
-        runs = [r for r in self.segments(gray) if r[0] >= x0]
+        a = np.asarray(img_rgb.convert("RGB"), dtype=np.int16)
+        if self.dark:                                       # dark text on white: use darkness
+            gray = 255 - a.max(axis=2)
+            ink_rows = np.nonzero((gray > 110).any(axis=1))[0]
+            if not ink_rows.size:
+                return None, 0.0
+            gray = gray[ink_rows[0]: ink_rows[-1] + 1]
+        else:
+            gray = a.min(axis=2)
+        thr = 110 if self.dark else 130
+        runs = [r for r in self.segments(gray, thr) if r[0] >= x0]
         if not runs:
             return None, 0.0
         out, worst = "", 1.0
         H = gray.shape[0]
         for s, e in runs:
-            rows = np.nonzero((gray[:, s:e] > 130).any(axis=1))[0]
+            rows = np.nonzero((gray[:, s:e] > thr).any(axis=1))[0]
             if rows.size and (rows[-1] - rows[0] + 1) < 0.4 * H:
-                out += "."
+                out += "," if self.dark else "."
                 continue
             ch, scv = self.classify(self._cell(gray, s, e))
             out += ch
@@ -635,6 +645,7 @@ class GlyphMatcher:
 
 
 _GLYPHS = None
+_MESO_GLYPHS = None
 
 
 def glyphs():
@@ -645,6 +656,16 @@ def glyphs():
         except Exception:
             _GLYPHS = False
     return _GLYPHS or None
+
+
+def meso_glyphs():
+    global _MESO_GLYPHS
+    if _MESO_GLYPHS is None:
+        try:
+            _MESO_GLYPHS = GlyphMatcher("glyph_templates_meso", dark=True)
+        except Exception:
+            _MESO_GLYPHS = False
+    return _MESO_GLYPHS or None
 
 
 # ---------------------------------------------------------------- helpers
@@ -826,7 +847,7 @@ class InfoReader:
         # expanded minimap: two text lines (street / map) under the title bar, right of the map icon
         # the minimap window widens for long names, so start wide and cut at the map icon's right edge
         body = img.crop((max(0, int(x1 - bw * 9)), int(y1 + bh * 0.4), min(img.width, int(x1 + bw * 0.25)),
-                         int(y1 + bh * 4.6))).convert("RGB")
+                         int(y1 + bh * 5.8))).convert("RGB")
         dark = (np.asarray(body, dtype=np.int16).max(axis=2) < 70).mean(axis=0)
         icon_cols = np.nonzero(dark[: int(body.width * 0.6)] > 0.45)[0]
         if icon_cols.size:
@@ -886,6 +907,13 @@ class InfoReader:
         return self._find_mesos(img)
 
     def _ocr_meso_field(self, field):
+        gm = meso_glyphs()
+        if gm:
+            t, s = gm.read(field)
+            if t and s > 0.75 and re.fullmatch(r"\d{1,3}(,\d{3})*", t):
+                self.last_meso_conf = s
+                return int(t.replace(",", ""))
+        self.last_meso_conf = 0.0
         bw = _bright_text(field, thresh=110, target_h=40, invert=True, main_band=True)
         f = split_fields(bw, keep_all=True)
         if not f:

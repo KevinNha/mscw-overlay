@@ -235,7 +235,8 @@ def worker(tracker):
                         tracker.feed_mesos(ms, after_gap=now_t - last_meso_t > 20)
                         if debuglog.enabled():
                             debuglog.log("meso", ms, f"balance={tracker.meso_last} session=+{tracker.meso_gain}",
-                                         f"recent={list(tracker._mh)}", getattr(info, "last_meso_crop", None))
+                                         f"recent={list(tracker._mh)} conf={getattr(info, 'last_meso_conf', 0):.2f}",
+                                         getattr(info, "last_meso_crop", None))
                     last_meso_t = now_t
             except Exception:
                 traceback.print_exc()
