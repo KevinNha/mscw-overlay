@@ -261,12 +261,13 @@ export function findBrackets(strip) {
     if (Math.abs(a.y0 - b.y0) > 2 || Math.abs(ha - hb) > 2) continue;
     const gap = b.x0 - a.x1;
     if (gap < 1.5 * ha || gap > 10 * ha) continue;
-    // the rows just above the text are the dark status bar, not grass or sky
+    // the rows just above the text are the grey status bar, not grass or sky
     const y = Math.max(0, Math.min(a.y0, b.y0) - 2);
     let dark = 0, tot = 0;
     for (let x = Math.max(0, a.x0 - 8 * ha); x <= b.x1; x++) {
       const j = (y * w + x) * 4; tot++;
-      if (Math.max(data[j], data[j + 1], data[j + 2]) < 90) dark++;
+      const mx = Math.max(data[j], data[j + 1], data[j + 2]), mn = Math.min(data[j], data[j + 1], data[j + 2]);
+      if (mx < 160 && mx - mn < 30) dark++;          // the bar is dark grey (with a gradient), unlike sky or grass
     }
     if (dark / tot < 0.6) continue;
     // nothing green between them (the % text is white/yellow)

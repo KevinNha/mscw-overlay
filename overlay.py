@@ -11,8 +11,6 @@ IS_MAC = sys.platform == "darwin"
 FONT = "Segoe UI" if IS_WIN else "Helvetica Neue"
 W_UI, H_UI = 440, 214
 MAX_MONS = 5
-OPACITY_STEPS = (100, 90, 80, 70, 60, 50, 40, 30)    # % shown in the Transparency menu
-DEFAULT_OPACITY = 94
 
 C = {
     "key": "#ff00fe",            # transparent colour for rounded corners (Windows)
@@ -78,8 +76,7 @@ class Overlay:
         root.title("MSCW Tracker")
         root.overrideredirect(True)
         root.attributes("-topmost", True)
-        self.opacity = tk.IntVar(value=self._load_opacity())
-        root.attributes("-alpha", self.opacity.get() / 100)
+        root.attributes("-alpha", 0.94)
         bg = C["key"]
         if IS_WIN:
             root.attributes("-transparentcolor", C["key"])
@@ -104,11 +101,6 @@ class Overlay:
         self.menu.add_command(label="Start / Stop", command=lambda: self._toggle("menu"))
         self.menu.add_command(label="Reset session", command=lambda: self.action("reset", "menu"))
         self.menu.add_command(label="Open dashboard", command=self.open_dashboard)
-        self.opacity_menu = tk.Menu(self.menu, tearoff=0)
-        for pct in OPACITY_STEPS:
-            self.opacity_menu.add_radiobutton(label=f"{pct}% opaque", variable=self.opacity, value=pct,
-                                              command=self._set_opacity)
-        self.menu.add_cascade(label="Transparency", menu=self.opacity_menu)
         self.menu.add_separator()
         self.menu.add_command(label="Debug log: start / stop", command=self._toggle_debug)
         self.menu.add_command(label="Mark problem now", command=self.mark_problem)
@@ -132,23 +124,10 @@ class Overlay:
             sw = self.root.winfo_screenwidth()
             return max(0, sw - W_UI - 40), 80
 
-    @staticmethod
-    def _load_opacity():
-        try:
-            with open(_pos_file()) as f:
-                return max(OPACITY_STEPS[-1], min(100, int(json.load(f)["opacity"])))
-        except Exception:
-            return DEFAULT_OPACITY
-
-    def _set_opacity(self):
-        self.root.attributes("-alpha", self.opacity.get() / 100)
-        self._save_pos()
-
     def _save_pos(self):
         try:
             with open(_pos_file(), "w") as f:
-                json.dump({"x": self.root.winfo_x(), "y": self.root.winfo_y(), "drops": self.show_drops,
-                           "opacity": self.opacity.get()}, f)
+                json.dump({"x": self.root.winfo_x(), "y": self.root.winfo_y(), "drops": self.show_drops}, f)
         except Exception:
             pass
 

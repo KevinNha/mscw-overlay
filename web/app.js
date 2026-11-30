@@ -15,14 +15,13 @@ const meso = new MesoReader();
 let stream = null, track = null, stopLoop = null;
 let status = { text: "Waiting for the game…", kind: "wait" };
 let level = null, levelManual = null, lastMesoT = 0, fails = 0, lastFrameT = 0;
-let pipWin = null, pipVideo = null, opacity = 100;
+let pipWin = null, pipVideo = null;
 const canvas = document.createElement("canvas");
 const ctx = canvas.getContext("2d", { willReadFrequently: true });
 const halfCanvas = document.createElement("canvas");
 const hctx = halfCanvas.getContext("2d", { willReadFrequently: true });
 
 try { level = parseInt(localStorage.getItem("mscw.level"), 10) || null; } catch {}
-try { opacity = Math.max(30, Math.min(100, parseInt(localStorage.getItem("mscw.opacity"), 10) || 100)); } catch {}
 
 // ---------------------------------------------------------------- frame access
 function frameFromCanvas() {
@@ -217,10 +216,7 @@ function overlayHTML() {
 
 function render() {
   const html = overlayHTML();
-  for (const el of overlays()) {
-    if (el.innerHTML !== html) el.innerHTML = html;
-    el.style.opacity = opacity / 100;
-  }
+  for (const el of overlays()) if (el.innerHTML !== html) el.innerHTML = html;
   if (pipVideo) drawPipCanvas();
 }
 
@@ -307,14 +303,6 @@ $("share").addEventListener("click", share);
 $("unshare").addEventListener("click", unshare);
 $("pip").addEventListener("click", () => popOut().catch(e => { $("diag").textContent = "Pop-out failed: " + e.message; }));
 document.querySelectorAll(".version").forEach(e => { e.textContent = "v" + VERSION; });
-$("opacity").value = opacity;
-$("opacity-val").textContent = opacity + "%";
-$("opacity").addEventListener("input", e => {
-  opacity = parseInt(e.target.value, 10);
-  $("opacity-val").textContent = opacity + "%";
-  try { localStorage.setItem("mscw.opacity", String(opacity)); } catch {}
-  render();
-});
 $("level").addEventListener("input", e => { levelManual = parseInt(e.target.value, 10) || null; render(); });
 if (!navigator.mediaDevices?.getDisplayMedia) {
   $("share").disabled = true;
