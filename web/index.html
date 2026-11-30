@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MSCW Tracker – EXP & meso overlay for MapleStory Classic World</title>
-<link rel="stylesheet" href="style.css?0.39">
+<link rel="stylesheet" href="style.css?0.40">
 </head>
 <body>
 <main>
@@ -32,6 +32,7 @@
       <div class="side">
         <button id="pip" class="big">Pop out overlay</button>
         <button id="unshare">Stop sharing</button>
+        <label class="lv">Opacity <input id="opacity" type="range" min="30" max="100" step="5" value="100"> <span id="opacity-val">100%</span></label>
         <label class="lv">Level <input id="level" type="number" min="1" max="99" placeholder="auto"></label>
         <p class="note small">The level is worked out from EXP ÷ %. Set it here if your EXP bar only shows the %.</p>
         <p class="note small">Open your inventory now and then: mesos are read from it while it's open.</p>
@@ -51,6 +52,6 @@
     · <a href="https://github.com/KevinNha/mscw-overlay">Source &amp; desktop apps</a>
   </footer>
 </main>
-<script type="module" src="app.js?0.39"></script>
+<script type="module" src="app.js?0.40"></script>
 </body>
 </html>

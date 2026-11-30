@@ -2,7 +2,7 @@
 // Same logic as readers.py (template matching on raw pixels), without Tesseract.
 // A "frame" is {w, h, data} with RGBA bytes (an ImageData works).
 
-import { EXP_GLYPHS, MESO_GLYPHS } from "./templates.js?0.39";
+import { EXP_GLYPHS, MESO_GLYPHS } from "./templates.js?0.40";
 
 // ---------------------------------------------------------------- small image helpers
 export function sub(fr, x0, y0, x1, y1) {            // crop [x0,x1) x [y0,y1)

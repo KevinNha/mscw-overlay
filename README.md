@@ -18,7 +18,7 @@ Go to the Actions tab, open the latest "Build tracker" run, and download from Ar
 
 ## Use
 1. Run the game in windowed or borderless mode.
-2. Start the tracker. A small always-on-top overlay appears. Drag it anywhere. Its buttons are pause/start, reset, open the browser dashboard (map drops and a chart), and close.
+2. Start the tracker. A small always-on-top overlay appears. Drag it anywhere. Its buttons are pause/start, reset, open the browser dashboard (map drops and a chart), and close. Right-click the overlay and choose **Transparency** to make it see-through (100% down to 30% opaque); the choice is remembered.
 3. **Mesos:** read whenever the inventory window is open. You don't need to keep it open; open it now and then (and right after shopping) and the tracker adds what you picked up in between.
 4. **Map:** the first time you're on a map, click **change** next to the map name and pick it from the MeowDB list. The tracker remembers your choice for that map. With an English game client it usually finds the map by itself.
 

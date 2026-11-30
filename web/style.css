@@ -15,7 +15,8 @@ button:hover { filter: brightness(1.05); }
 .err { color: #c0392b; font-weight: 600; }
 .row { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
 .side { display: flex; flex-direction: column; gap: 8px; max-width: 300px; }
-.lv input { width: 80px; margin-left: 6px; font: inherit; padding: 4px 6px; }
+.lv input[type=number] { width: 80px; margin-left: 6px; font: inherit; padding: 4px 6px; }
+.lv input[type=range] { width: 110px; margin: 0 4px; vertical-align: middle; }
 details { margin-top: 16px; }
 canvas#preview { width: 100%; max-width: 640px; border-radius: 8px; background: #000; margin-top: 8px; }
 footer { font-size: 12px; color: #6b7b88; text-align: center; }
